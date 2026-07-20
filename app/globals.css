@@ -1,0 +1,149 @@
+@import "tailwindcss";
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: #09090b;
+  color: #ffffff;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+@keyframes route-exit {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.992);
+    filter: blur(3px);
+  }
+}
+
+@keyframes route-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+html[data-route-direction="forward"]::view-transition-old(root) {
+  animation: route-forward-old 180ms ease-in both;
+}
+
+html[data-route-direction="forward"]::view-transition-new(root) {
+  animation: route-forward-new 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-route-direction="back"]::view-transition-old(root) {
+  animation: route-back-old 180ms ease-in both;
+}
+
+html[data-route-direction="back"]::view-transition-new(root) {
+  animation: route-back-new 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+::view-transition-old(root) {
+  animation: route-exit 140ms ease-in both;
+}
+
+::view-transition-new(root) {
+  animation: route-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes route-forward-old {
+  from {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-28px) scale(0.985);
+    filter: blur(4px);
+  }
+}
+
+@keyframes route-forward-new {
+  from {
+    opacity: 0;
+    transform: translateX(34px) scale(0.985);
+    filter: blur(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes route-back-old {
+  from {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(28px) scale(0.985);
+    filter: blur(4px);
+  }
+}
+
+@keyframes route-back-new {
+  from {
+    opacity: 0;
+    transform: translateX(-34px) scale(0.985);
+    filter: blur(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+.route-transition-fallback body {
+  opacity: 0;
+  transform: translateY(10px) scale(0.985);
+  filter: blur(5px);
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease,
+    filter 140ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
+
+  .route-transition-fallback body {
+    opacity: 1;
+    transform: none;
+    filter: none;
+    transition: none;
+  }
+}

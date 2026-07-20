@@ -1,0 +1,141 @@
+import { createHash, randomUUID } from "node:crypto";
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { authOptions } from "@/lib/auth";
+import { getServerSession } from "next-auth";
+
+type AnalysisPayload = {
+  resumeId?: string | null;
+  resumeFileName?: string;
+  jobFileName?: string;
+  resumeText?: string;
+  jobDescription?: string;
+  atsScore?: number;
+  summary?: string;
+  matchedKeywords?: unknown[];
+  missingKeywords?: unknown[];
+  strengths?: unknown[];
+  improvements?: unknown[];
+};
+
+const cleanStringArray = (value: unknown) =>
+  Array.isArray(value)
+    ? value
+        .map((item) => (typeof item === "string" ? item.trim() : ""))
+        .filter(Boolean)
+    : [];
+
+const createInputHash = (resumeText: string, jobDescription: string) =>
+  createHash("sha256")
+    .update(`${resumeText.trim()}\n---JOB---\n${jobDescription.trim()}`)
+    .digest("hex");
+
+export async function GET() {
+  try {
+    const session = await getServerSession(authOptions);
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: "Unauthorized." },
+        { status: 401 },
+      );
+    }
+
+    const analyses = await prisma.resumeAnalysis.findMany({
+      where: { userId: session.user.id },
+      orderBy: { createdAt: "desc" },
+    });
+
+    return NextResponse.json({ success: true, analyses });
+  } catch (error) {
+    console.error("Unable to fetch ATS analyses:", error);
+
+    return NextResponse.json(
+      { success: false, message: "Unable to load analysis history." },
+      { status: 500 },
+    );
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const session = await getServerSession(authOptions);
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, message: "Unauthorized." },
+        { status: 401 },
+      );
+    }
+
+    const body = (await request.json()) as AnalysisPayload;
+    const resumeText = body.resumeText?.trim() ?? "";
+    const jobDescription = body.jobDescription?.trim() ?? "";
+    const atsScore = Number.isFinite(body.atsScore)
+      ? Math.max(0, Math.min(100, Math.round(body.atsScore ?? 0)))
+      : 0;
+
+    if (!resumeText || !jobDescription) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Resume text and job description are required.",
+        },
+        { status: 400 },
+      );
+    }
+
+    const inputHash = createInputHash(resumeText, jobDescription);
+    const now = new Date();
+
+    const analysis = await prisma.resumeAnalysis.upsert({
+      where: {
+        userId_inputHash: {
+          userId: session.user.id,
+          inputHash,
+        },
+      },
+      update: {
+        resumeId: body.resumeId || null,
+        resumeFileName: body.resumeFileName?.trim() ?? "",
+        jobFileName: body.jobFileName?.trim() ?? "",
+        resumeText,
+        jobDescription,
+        atsScore,
+        summary: body.summary?.trim() ?? "",
+        matchedKeywords: cleanStringArray(body.matchedKeywords),
+        missingKeywords: cleanStringArray(body.missingKeywords),
+        strengths: cleanStringArray(body.strengths),
+        improvements: cleanStringArray(body.improvements),
+        updatedAt: now,
+      },
+      create: {
+        id: randomUUID(),
+        userId: session.user.id,
+        resumeId: body.resumeId || null,
+        resumeFileName: body.resumeFileName?.trim() ?? "",
+        jobFileName: body.jobFileName?.trim() ?? "",
+        resumeText,
+        jobDescription,
+        inputHash,
+        atsScore,
+        summary: body.summary?.trim() ?? "",
+        matchedKeywords: cleanStringArray(body.matchedKeywords),
+        missingKeywords: cleanStringArray(body.missingKeywords),
+        strengths: cleanStringArray(body.strengths),
+        improvements: cleanStringArray(body.improvements),
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+
+    return NextResponse.json({ success: true, analysis });
+  } catch (error) {
+    console.error("Unable to save ATS analysis:", error);
+
+    return NextResponse.json(
+      { success: false, message: "Unable to save ATS analysis." },
+      { status: 500 },
+    );
+  }
+}

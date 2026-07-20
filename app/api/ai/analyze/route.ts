@@ -1,0 +1,581 @@
+import { getServerSession } from "next-auth";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { createHash, randomUUID } from "node:crypto";
+
+import { authOptions } from "@/auth";
+import { prisma } from "@/lib/prisma";
+
+const analyzeSchema = z.object({
+  resumeText: z.string().trim().min(50).max(20000),
+  jobDescription: z.string().trim().min(30).max(12000),
+});
+
+type GeminiResponse = {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{
+        text?: string;
+      }>;
+    };
+  }>;
+  error?: {
+    message?: string;
+    status?: string;
+    details?: Array<{
+      retryDelay?: string;
+    }>;
+  };
+};
+
+type AnalysisResult = {
+  atsScore: number;
+  summary: string;
+  matchedKeywords: string[];
+  missingKeywords: string[];
+  strengths: string[];
+  improvements: string[];
+};
+
+
+type StoredAnalysisRecord = {
+  atsScore: number;
+  summary: string;
+  matchedKeywords: unknown;
+  missingKeywords: unknown;
+  strengths: unknown;
+  improvements: unknown;
+};
+
+type StoredAnalysisRow = StoredAnalysisRecord & {
+  id: string;
+};
+
+function normalizeStoredStringArray(value: unknown) {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
+}
+
+function mapStoredAnalysis(record: StoredAnalysisRecord): AnalysisResult {
+  return {
+    atsScore: record.atsScore,
+    summary: record.summary,
+    matchedKeywords: normalizeStoredStringArray(record.matchedKeywords),
+    missingKeywords: normalizeStoredStringArray(record.missingKeywords),
+    strengths: normalizeStoredStringArray(record.strengths),
+    improvements: normalizeStoredStringArray(record.improvements),
+  };
+}
+
+type CachedAnalysis = {
+  analysis: AnalysisResult;
+  expiresAt: number;
+};
+
+const ANALYSIS_CACHE_TTL_MS = 15 * 60 * 1000;
+const analysisCache = new Map<string, CachedAnalysis>();
+const activeAnalysisRequests = new Map<string, Promise<AnalysisResult>>();
+
+function createAnalysisCacheKey(
+  userEmail: string,
+  resumeText: string,
+  jobDescription: string,
+) {
+  return createHash("sha256")
+    .update(userEmail)
+    .update("\u0000")
+    .update(resumeText)
+    .update("\u0000")
+    .update(jobDescription)
+    .digest("hex");
+}
+
+function getCachedAnalysis(cacheKey: string) {
+  const cached = analysisCache.get(cacheKey);
+
+  if (!cached) return null;
+
+  if (cached.expiresAt <= Date.now()) {
+    analysisCache.delete(cacheKey);
+    return null;
+  }
+
+  return cached.analysis;
+}
+
+function getRetryAfterSeconds(response: Response, rawResponse: string) {
+  const retryAfterHeader = response.headers.get("retry-after");
+
+  if (retryAfterHeader) {
+    const headerSeconds = Number(retryAfterHeader);
+    if (Number.isFinite(headerSeconds) && headerSeconds > 0) {
+      return Math.ceil(headerSeconds);
+    }
+  }
+
+  try {
+    const parsed = JSON.parse(rawResponse) as GeminiResponse;
+    const retryDelay = parsed.error?.details?.find(
+      (detail) => typeof detail.retryDelay === "string",
+    )?.retryDelay;
+
+    if (retryDelay) {
+      const seconds = Number.parseFloat(retryDelay.replace("s", ""));
+      if (Number.isFinite(seconds) && seconds > 0) {
+        return Math.ceil(seconds);
+      }
+    }
+  } catch {
+    // Do not invent a retry duration when Gemini omits one.
+  }
+
+  return null;
+}
+
+function extractGeminiText(data: GeminiResponse) {
+  return (
+    data.candidates
+      ?.flatMap((candidate) => candidate.content?.parts ?? [])
+      .map((part) => part.text?.trim())
+      .filter(Boolean)
+      .join("\n") ?? ""
+  );
+}
+
+function cleanJsonText(value: string) {
+  const cleaned = value
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```$/i, "")
+    .trim();
+
+  const firstBrace = cleaned.indexOf("{");
+  const lastBrace = cleaned.lastIndexOf("}");
+
+  if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
+    throw new Error("Gemini did not return a JSON object.");
+  }
+
+  return cleaned.slice(firstBrace, lastBrace + 1);
+}
+
+function parseGeminiJson(value: string): unknown {
+  const candidate = cleanJsonText(value)
+    .replace(/^\uFEFF/, "")
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/,\s*([}\]])/g, "$1");
+
+  const parsed = JSON.parse(candidate) as unknown;
+
+  if (typeof parsed === "string") {
+    return JSON.parse(cleanJsonText(parsed)) as unknown;
+  }
+
+  return parsed;
+}
+
+function normalizeAnalysis(value: unknown): AnalysisResult {
+  if (!value || typeof value !== "object") {
+    throw new Error("Gemini returned an invalid analysis structure.");
+  }
+
+  const result = value as Partial<AnalysisResult>;
+  const atsScore = Number(result.atsScore);
+
+  if (!Number.isFinite(atsScore)) {
+    throw new Error("Gemini did not return a valid ATS score.");
+  }
+
+  const normalizeList = (items: unknown) =>
+    Array.isArray(items)
+      ? items
+          .filter((item): item is string => typeof item === "string")
+          .map((item) => item.trim())
+          .filter(Boolean)
+      : [];
+
+  return {
+    atsScore: Math.max(0, Math.min(100, Math.round(atsScore))),
+    summary:
+      typeof result.summary === "string" && result.summary.trim()
+        ? result.summary.trim()
+        : "No summary was returned.",
+    matchedKeywords: normalizeList(result.matchedKeywords),
+    missingKeywords: normalizeList(result.missingKeywords),
+    strengths: normalizeList(result.strengths),
+    improvements: normalizeList(result.improvements),
+  };
+}
+
+export async function POST(request: Request) {
+  try {
+    const session = await getServerSession(authOptions);
+
+    if (!session?.user?.email) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "You must be signed in to analyze a resume.",
+        },
+        { status: 401 },
+      );
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { email: session.user.email },
+      select: { id: true },
+    });
+
+    if (!user) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Your user account could not be found.",
+        },
+        { status: 404 },
+      );
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    const model = process.env.GEMINI_MODEL || "gemini-3-flash-preview";
+
+    if (!apiKey) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "GEMINI_API_KEY is not configured on the server.",
+        },
+        { status: 503 },
+      );
+    }
+
+    const body = await request.json();
+    const parsed = analyzeSchema.safeParse(body);
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Please provide enough resume text and job-description content.",
+          errors: parsed.error.flatten().fieldErrors,
+        },
+        { status: 400 },
+      );
+    }
+
+    const { resumeText, jobDescription } = parsed.data;
+
+    const cacheKey = createAnalysisCacheKey(
+      user.id,
+      resumeText,
+      jobDescription,
+    );
+    const cachedAnalysis = getCachedAnalysis(cacheKey);
+
+    if (cachedAnalysis) {
+      return NextResponse.json({
+        success: true,
+        cached: true,
+        analysis: cachedAnalysis,
+      });
+    }
+
+    const storedRows = await prisma.$queryRaw<StoredAnalysisRow[]>`
+      SELECT
+        "id",
+        "atsScore",
+        "summary",
+        "matchedKeywords",
+        "missingKeywords",
+        "strengths",
+        "improvements"
+      FROM "ResumeAnalysis"
+      WHERE "userId" = ${user.id}
+        AND "inputHash" = ${cacheKey}
+      LIMIT 1
+    `;
+    const storedAnalysis = storedRows[0] ?? null;
+
+    if (storedAnalysis) {
+      const analysis = mapStoredAnalysis(storedAnalysis);
+
+      analysisCache.set(cacheKey, {
+        analysis,
+        expiresAt: Date.now() + ANALYSIS_CACHE_TTL_MS,
+      });
+
+      return NextResponse.json({
+        success: true,
+        cached: true,
+        persisted: true,
+        analysis,
+      });
+    }
+
+    const activeRequest = activeAnalysisRequests.get(cacheKey);
+
+    if (activeRequest) {
+      const analysis = await activeRequest;
+
+      return NextResponse.json({
+        success: true,
+        cached: true,
+        analysis,
+      });
+    }
+
+    const prompt = `
+You are an ATS resume evaluator.
+Compare the resume against the job description.
+Return only valid JSON. Do not use markdown fences or add commentary.
+Do not invent experience, skills, achievements, keywords, or qualifications.
+
+Use this exact JSON shape:
+{
+  "atsScore": 0,
+  "summary": "",
+  "matchedKeywords": [],
+  "missingKeywords": [],
+  "strengths": [],
+  "improvements": []
+}
+
+Rules:
+- atsScore must be an integer from 0 to 100.
+- matchedKeywords must contain at most 8 concise terms present in both texts.
+- missingKeywords must contain at most 8 important job-description terms absent from the resume.
+- strengths must contain exactly 4 concise points.
+- improvements must contain exactly 5 specific, actionable points.
+- Keep all output factual and grounded only in the supplied text.
+
+RESUME:
+${resumeText}
+
+JOB DESCRIPTION:
+${jobDescription}
+`.trim();
+
+    const analysisPromise = (async () => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 45000);
+
+      let response: Response;
+
+      try {
+        response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": apiKey,
+            },
+            body: JSON.stringify({
+              contents: [
+                {
+                  role: "user",
+                  parts: [{ text: prompt }],
+                },
+              ],
+              generationConfig: {
+                temperature: 0.2,
+                maxOutputTokens: 3000,
+                responseMimeType: "application/json",
+                responseSchema: {
+                  type: "OBJECT",
+                  properties: {
+                    atsScore: { type: "INTEGER" },
+                    summary: { type: "STRING" },
+                    matchedKeywords: {
+                      type: "ARRAY",
+                      items: { type: "STRING" },
+                    },
+                    missingKeywords: {
+                      type: "ARRAY",
+                      items: { type: "STRING" },
+                    },
+                    strengths: {
+                      type: "ARRAY",
+                      items: { type: "STRING" },
+                    },
+                    improvements: {
+                      type: "ARRAY",
+                      items: { type: "STRING" },
+                    },
+                  },
+                  required: [
+                    "atsScore",
+                    "summary",
+                    "matchedKeywords",
+                    "missingKeywords",
+                    "strengths",
+                    "improvements",
+                  ],
+                },
+              },
+            }),
+            signal: controller.signal,
+          },
+        );
+      } finally {
+        clearTimeout(timeout);
+      }
+
+      const rawResponse = await response.text();
+
+      if (!rawResponse) {
+        throw new Error("Gemini returned an empty response.");
+      }
+
+      let data: GeminiResponse;
+
+      try {
+        data = JSON.parse(rawResponse) as GeminiResponse;
+      } catch {
+        throw new Error("Gemini returned an invalid API response.");
+      }
+
+      if (!response.ok) {
+        console.error(
+          "Gemini ATS analysis error:",
+          data.error?.message || rawResponse,
+        );
+
+        if (response.status === 429) {
+          const retryAfterSeconds = getRetryAfterSeconds(response, rawResponse);
+          const quotaError = new Error("GEMINI_QUOTA");
+          Object.assign(quotaError, { retryAfterSeconds });
+          throw quotaError;
+        }
+
+        throw new Error(
+          data.error?.message || "Unable to analyze the resume right now.",
+        );
+      }
+
+      const outputText = extractGeminiText(data);
+
+      if (!outputText) {
+        throw new Error("Gemini did not return ATS analysis content.");
+      }
+
+      let parsedAnalysis: unknown;
+
+      try {
+        parsedAnalysis = parseGeminiJson(outputText);
+      } catch (parseError) {
+        console.error("Invalid Gemini ATS JSON:", {
+          outputText,
+          parseError,
+        });
+        throw new Error("Gemini returned analysis in an invalid JSON format.");
+      }
+
+      const analysis = normalizeAnalysis(parsedAnalysis);
+
+      analysisCache.set(cacheKey, {
+        analysis,
+        expiresAt: Date.now() + ANALYSIS_CACHE_TTL_MS,
+      });
+
+      const analysisId = randomUUID();
+      const now = new Date();
+
+      await prisma.$executeRaw`
+        INSERT INTO "ResumeAnalysis" (
+          "id",
+          "userId",
+          "resumeText",
+          "jobDescription",
+          "inputHash",
+          "atsScore",
+          "summary",
+          "matchedKeywords",
+          "missingKeywords",
+          "strengths",
+          "improvements",
+          "createdAt",
+          "updatedAt"
+        ) VALUES (
+          ${analysisId},
+          ${user.id},
+          ${resumeText},
+          ${jobDescription},
+          ${cacheKey},
+          ${analysis.atsScore},
+          ${analysis.summary},
+          CAST(${JSON.stringify(analysis.matchedKeywords)} AS jsonb),
+          CAST(${JSON.stringify(analysis.missingKeywords)} AS jsonb),
+          CAST(${JSON.stringify(analysis.strengths)} AS jsonb),
+          CAST(${JSON.stringify(analysis.improvements)} AS jsonb),
+          ${now},
+          ${now}
+        )
+        ON CONFLICT ("userId", "inputHash")
+        DO UPDATE SET
+          "atsScore" = EXCLUDED."atsScore",
+          "summary" = EXCLUDED."summary",
+          "matchedKeywords" = EXCLUDED."matchedKeywords",
+          "missingKeywords" = EXCLUDED."missingKeywords",
+          "strengths" = EXCLUDED."strengths",
+          "improvements" = EXCLUDED."improvements",
+          "updatedAt" = EXCLUDED."updatedAt"
+      `;
+
+      return analysis;
+    })();
+
+    activeAnalysisRequests.set(cacheKey, analysisPromise);
+
+    let analysis: AnalysisResult;
+
+    try {
+      analysis = await analysisPromise;
+    } finally {
+      activeAnalysisRequests.delete(cacheKey);
+    }
+
+    return NextResponse.json({
+      success: true,
+      cached: false,
+      persisted: true,
+      analysis,
+    });
+  } catch (error) {
+    console.error("Failed to analyze resume:", error);
+
+    if (error instanceof Error && error.message === "GEMINI_QUOTA") {
+      const retryAfterSeconds = (error as Error & {
+        retryAfterSeconds?: number | null;
+      }).retryAfterSeconds;
+
+      return NextResponse.json(
+        {
+          success: false,
+          code: "GEMINI_QUOTA",
+          retryAfterSeconds:
+            typeof retryAfterSeconds === "number" ? retryAfterSeconds : null,
+          message:
+            typeof retryAfterSeconds === "number"
+              ? `Gemini free-tier limit reached. Retry after ${retryAfterSeconds} seconds.`
+              : "Gemini free-tier quota is currently exhausted. Try again later or use another API key/project.",
+        },
+        { status: 429 },
+      );
+    }
+
+    const message =
+      error instanceof Error && error.name === "AbortError"
+        ? "The ATS analysis request timed out. Please try again."
+        : error instanceof Error
+          ? error.message
+          : "Unable to analyze the resume right now.";
+
+    return NextResponse.json(
+      { success: false, message },
+      { status: 500 },
+    );
+  }
+}

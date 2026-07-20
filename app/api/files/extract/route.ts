@@ -1,0 +1,332 @@
+import { NextResponse } from "next/server";
+import { PDFParse } from "pdf-parse";
+import * as mammoth from "mammoth";
+
+export const runtime = "nodejs";
+
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MIN_EXTRACTED_TEXT_LENGTH = 50;
+const VISION_TIMEOUT_MS = 30_000;
+
+const ALLOWED_EXTENSIONS = new Set(["pdf", "docx", "txt"]);
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string) {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) => {
+      setTimeout(() => reject(new Error(message)), timeoutMs);
+    }),
+  ]);
+}
+
+function getFileExtension(fileName: string) {
+  return fileName.split(".").pop()?.toLowerCase() ?? "";
+}
+
+function cleanExtractedText(text: string) {
+  return text
+    .replace(/```(?:text|txt)?/gi, "")
+    .replace(/\u0000/g, "")
+    .replace(/\r\n/g, "\n")
+    .replace(/[\t ]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+async function extractPdfText(buffer: Buffer) {
+  const parser = new PDFParse({ data: buffer });
+
+  try {
+    const result = await parser.getText();
+    return result.text;
+  } finally {
+    await parser.destroy();
+  }
+}
+
+type GeminiResponse = {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{
+        text?: string;
+      }>;
+    };
+  }>;
+  error?: {
+    message?: string;
+    status?: string;
+  };
+};
+
+type GeminiQuotaDetail = {
+  retryDelay?: string;
+};
+
+function getRetryAfterSeconds(response: Response, rawResponse: string) {
+  const retryAfterHeader = response.headers.get("retry-after");
+
+  if (retryAfterHeader) {
+    const parsedHeader = Number(retryAfterHeader);
+    if (Number.isFinite(parsedHeader) && parsedHeader > 0) {
+      return Math.ceil(parsedHeader);
+    }
+  }
+
+  try {
+    const parsed = JSON.parse(rawResponse) as {
+      error?: {
+        details?: Array<GeminiQuotaDetail>;
+      };
+    };
+
+    const retryDelay = parsed.error?.details?.find(
+      (detail) => typeof detail.retryDelay === "string",
+    )?.retryDelay;
+
+    if (retryDelay) {
+      const seconds = Number.parseFloat(retryDelay.replace("s", ""));
+      if (Number.isFinite(seconds) && seconds > 0) {
+        return Math.ceil(seconds);
+      }
+    }
+  } catch {
+    // Ignore malformed quota metadata. Do not invent a retry duration.
+  }
+
+  return 0;
+}
+
+async function extractPdfTextWithGeminiVision(buffer: Buffer) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  const model = process.env.GEMINI_MODEL || "gemini-3-flash-preview";
+
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY is missing from the environment.");
+  }
+
+  const pdfData = buffer.toString("base64");
+
+  if (!pdfData) {
+    throw new Error("The uploaded PDF is empty.");
+  }
+
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: `Read every visible word from these document pages and return the complete text in correct reading order.
+
+Rules:
+- Preserve headings and section names.
+- Preserve bullet points as separate lines.
+- Preserve names, dates, email addresses, phone numbers, URLs, technologies, qualifications, and responsibilities exactly where possible.
+- Do not summarize.
+- Do not explain.
+- Do not wrap the answer in markdown fences.
+- Return plain extracted text only.`,
+              },
+              {
+                inlineData: {
+                  mimeType: "application/pdf",
+                  data: pdfData,
+                },
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0,
+          maxOutputTokens: 6000,
+        },
+      }),
+    },
+  );
+
+  const rawResponse = await response.text();
+
+  if (!rawResponse) {
+    throw new Error("Gemini returned an empty response.");
+  }
+
+  if (response.status === 429) {
+    const retryAfterSeconds = getRetryAfterSeconds(response, rawResponse);
+    throw new Error(`GEMINI_QUOTA:${retryAfterSeconds}`);
+  }
+
+  let data: GeminiResponse;
+
+  try {
+    data = JSON.parse(rawResponse) as GeminiResponse;
+  } catch {
+    throw new Error("Gemini returned an invalid response.");
+  }
+
+  if (!response.ok) {
+    throw new Error(data.error?.message || "Gemini Vision request failed.");
+  }
+
+  const extractedText =
+    data.candidates?.[0]?.content?.parts
+      ?.map((part) => part.text || "")
+      .join("\n") ?? "";
+
+  return cleanExtractedText(extractedText);
+}
+
+async function extractDocxText(buffer: Buffer) {
+  const result = await mammoth.extractRawText({ buffer });
+  return result.value;
+}
+
+function extractTextFile(buffer: Buffer) {
+  return buffer.toString("utf-8");
+}
+
+export async function POST(request: Request) {
+  try {
+    const formData = await request.formData();
+    const uploadedFile = formData.get("file");
+
+    if (!(uploadedFile instanceof File)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Please select a file to upload.",
+        },
+        { status: 400 },
+      );
+    }
+
+    const extension = getFileExtension(uploadedFile.name);
+
+    if (!ALLOWED_EXTENSIONS.has(extension)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Unsupported file format. Upload a PDF, DOCX, or TXT file.",
+        },
+        { status: 415 },
+      );
+    }
+
+    if (uploadedFile.size === 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "The uploaded file is empty.",
+        },
+        { status: 400 },
+      );
+    }
+
+    if (uploadedFile.size > MAX_FILE_SIZE) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "File size must be 10 MB or less.",
+        },
+        { status: 413 },
+      );
+    }
+
+    const arrayBuffer = await uploadedFile.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+
+    let extractedText = "";
+    let extractionMethod: "standard" | "vision" = "standard";
+
+    if (extension === "pdf") {
+      let standardPdfText = "";
+
+      try {
+        standardPdfText = cleanExtractedText(await extractPdfText(buffer));
+      } catch (standardExtractionError) {
+        console.warn(
+          "Standard PDF extraction failed; attempting Gemini Vision fallback:",
+          standardExtractionError,
+        );
+      }
+
+      if (standardPdfText.length >= MIN_EXTRACTED_TEXT_LENGTH) {
+        extractedText = standardPdfText;
+      } else {
+        extractionMethod = "vision";
+        extractedText = await withTimeout(
+          extractPdfTextWithGeminiVision(buffer),
+          VISION_TIMEOUT_MS,
+          "AI document reading took longer than 30 seconds. Try again or upload a smaller PDF.",
+        );
+      }
+    } else if (extension === "docx") {
+      extractedText = cleanExtractedText(await extractDocxText(buffer));
+    } else {
+      extractedText = cleanExtractedText(extractTextFile(buffer));
+    }
+
+    if (extractedText.length < MIN_EXTRACTED_TEXT_LENGTH) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            extension === "pdf"
+              ? "AI could not find enough readable text in this PDF."
+              : "The file does not contain enough readable text.",
+        },
+        { status: 422 },
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      fileName: uploadedFile.name,
+      fileType: extension,
+      characterCount: extractedText.length,
+      extractionMethod,
+      text: extractedText,
+    });
+  } catch (error) {
+    console.error("File extraction failed:", error);
+
+    if (error instanceof Error && error.message.startsWith("GEMINI_QUOTA:")) {
+      const retryAfterSeconds = Number(
+        error.message.replace("GEMINI_QUOTA:", ""),
+      );
+
+      return NextResponse.json(
+        {
+          success: false,
+          code: "GEMINI_QUOTA",
+          retryAfterSeconds:
+            Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+              ? retryAfterSeconds
+              : null,
+          message:
+            Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+              ? `Gemini free-tier limit reached. Retry after ${retryAfterSeconds} seconds.`
+              : "Gemini free-tier quota is currently exhausted. Waiting 60 seconds may not reset it; try again later or use a different API key/project.",
+        },
+        { status: 429 },
+      );
+    }
+
+    return NextResponse.json(
+      {
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Unable to read this file right now.",
+      },
+      { status: 500 },
+    );
+  }
+}
