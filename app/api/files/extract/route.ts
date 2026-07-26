@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const MIN_EXTRACTED_TEXT_LENGTH = 50;
-const VISION_TIMEOUT_MS = 30_000;
+const VISION_TIMEOUT_MS = 9_000;
 
 const ALLOWED_EXTENSIONS = new Set(["pdf", "docx", "txt"]);
 
@@ -105,11 +105,12 @@ async function extractPdfTextWithGeminiVision(buffer: Buffer) {
   }
 
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
       },
       body: JSON.stringify({
         contents: [
