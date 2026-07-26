@@ -327,10 +327,37 @@ export async function POST(request: Request) {
     }
 
     const prompt = `
-You are an ATS resume evaluator.
-Compare the resume against the job description.
+You are an expert ATS (Applicant Tracking System) resume evaluator.
+Perform a thorough, structured comparison of the resume against the job description.
 Return only valid JSON. Do not use markdown fences or add commentary.
 Do not invent experience, skills, achievements, keywords, or qualifications.
+
+SCORING METHODOLOGY — use this weighted rubric to calculate atsScore:
+
+1. Skills & Tech Stack Alignment (35% weight):
+   - Compare every required and preferred skill/technology in the job description against the resume.
+   - Count exact matches AND semantic equivalents (e.g., "JS" = "JavaScript", "React.js" = "React", "REST API" = "RESTful APIs").
+   - Score = (matched skills / total required+preferred skills) × 35
+
+2. Experience & Responsibilities Alignment (25% weight):
+   - Compare job responsibilities and required experience with the resume's work experience and projects.
+   - Consider demonstrated skills even if exact job titles differ.
+   - Score = alignment percentage × 25
+
+3. Education & Qualifications (15% weight):
+   - Compare degree, field of study, and certifications.
+   - Full match = 15, partial match = 8-12, no match = 0-5.
+
+4. Project & Practical Work Relevance (15% weight):
+   - Evaluate how well the candidate's projects demonstrate the required skills.
+   - Consider technology stack used, complexity, and relevance to the role.
+   - Score = relevance percentage × 15
+
+5. Resume Quality & ATS Formatting (10% weight):
+   - Check for clear section headings, quantified achievements, action verbs, and ATS-parseable formatting.
+   - Score = quality percentage × 10
+
+atsScore = Sum of all 5 category scores (round to nearest integer, 0–100).
 
 Use this exact JSON shape:
 {
@@ -343,12 +370,13 @@ Use this exact JSON shape:
 }
 
 Rules:
-- atsScore must be an integer from 0 to 100.
-- matchedKeywords must contain at most 8 concise terms present in both texts.
-- missingKeywords must contain at most 8 important job-description terms absent from the resume.
-- strengths must contain exactly 4 concise points.
-- improvements must contain exactly 5 specific, actionable points.
-- Keep all output factual and grounded only in the supplied text.
+- atsScore must be the weighted sum from the rubric above (integer 0–100).
+- matchedKeywords: list ALL skills, technologies, and key terms found in BOTH the resume and job description (up to 15 items). Include semantic equivalents.
+- missingKeywords: list important job-description terms that are genuinely ABSENT from the resume (up to 10 items). Do NOT list terms that are present under a different name.
+- strengths: exactly 4 concise, specific points about what makes this resume strong for this role.
+- improvements: exactly 5 specific, actionable suggestions to improve the match score.
+- summary: 2-3 sentence professional assessment of the candidate's fit for this specific role.
+- Be fair and thorough. Do not deflate scores unnecessarily. If a skill is demonstrated through projects, count it as matched.
 
 RESUME:
 ${resumeText}

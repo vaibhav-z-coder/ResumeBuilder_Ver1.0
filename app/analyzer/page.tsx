@@ -81,7 +81,7 @@ function getMessagePresentation(message: string) {
 }
 
 function getScorePresentation(score: number) {
-  if (score >= 91) {
+  if (score >= 85) {
     return {
       label: "Excellent match",
       accent: "text-amber-200",
@@ -93,7 +93,19 @@ function getScorePresentation(score: number) {
     };
   }
 
-  if (score >= 60) {
+  if (score >= 70) {
+    return {
+      label: "Good match",
+      accent: "text-emerald-300",
+      ring: "from-emerald-300 via-green-400 to-teal-500",
+      glow: "shadow-[0_0_38px_rgba(52,211,153,0.25)]",
+      panel:
+        "border-emerald-400/25 bg-gradient-to-br from-emerald-400/10 to-teal-500/5",
+      dot: "bg-emerald-300",
+    };
+  }
+
+  if (score >= 50) {
     return {
       label: "Moderate match",
       accent: "text-yellow-300",
