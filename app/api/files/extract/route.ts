@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { PDFParse } from "pdf-parse";
+import pdfParse from "pdf-parse";
 import * as mammoth from "mammoth";
 
 export const runtime = "nodejs";
@@ -34,14 +34,8 @@ function cleanExtractedText(text: string) {
 }
 
 async function extractPdfText(buffer: Buffer) {
-  const parser = new PDFParse({ data: buffer });
-
-  try {
-    const result = await parser.getText();
-    return result.text;
-  } finally {
-    await parser.destroy();
-  }
+  const data = await pdfParse(buffer);
+  return data.text;
 }
 
 type GeminiResponse = {
