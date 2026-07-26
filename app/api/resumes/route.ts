@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { authOptions } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import type { Prisma } from "@/src/generated/prisma/client";
+import type { Prisma } from "@/generated/prisma/client";
 
 const resumeSchema = z.object({
   title: z.string().trim().min(1).max(120).default("Untitled Resume"),
