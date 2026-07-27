@@ -1473,17 +1473,17 @@ export default function NewResumePage() {
         </div>
 
         <div className="mt-8 grid gap-6 lg:h-[calc(100vh-120px)] lg:grid-cols-[420px_1fr]">
-          <section className="rounded-3xl border border-zinc-800 bg-zinc-900/70 p-6 lg:h-full lg:overflow-y-auto">
+          <section className="rounded-3xl glass-card p-6 lg:h-full lg:overflow-y-auto custom-scrollbar">
             <nav className="mb-7 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2">
               {builderSections.map((section) => (
                 <button
                   key={section.id}
                   type="button"
                   onClick={() => setActiveSection(section.id)}
-                  className={`rounded-xl border px-3 py-2.5 text-left text-sm font-medium transition ${
+                  className={`rounded-xl border px-3 py-2.5 text-left text-sm font-medium transition-all duration-300 ${
                     activeSection === section.id
-                      ? "border-white bg-white text-black"
-                      : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-white"
+                      ? "border-violet-400/50 bg-gradient-to-r from-violet-500/20 to-sky-500/10 text-white shadow-[0_0_20px_rgba(139,92,246,0.15)]"
+                      : "border-zinc-800 bg-zinc-950/80 text-zinc-400 hover:border-zinc-600 hover:text-white hover:bg-zinc-900/80"
                   }`}
                 >
                   {section.label}
@@ -1513,7 +1513,7 @@ export default function NewResumePage() {
                         clearFieldError("fullName");
                       }}
                       placeholder="Vaibhav Singh"
-                      className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3 outline-none transition focus:border-zinc-400"
+                      className="w-full rounded-xl border border-zinc-700/60 bg-zinc-950/80 px-4 py-3 outline-none transition-all duration-300 focus:border-violet-400/50 focus:shadow-[0_0_15px_rgba(139,92,246,0.1)] focus:bg-zinc-950"
                     />
                     {formErrors.fullName && (
                       <p className="mt-2 text-sm text-red-400">
@@ -1531,7 +1531,7 @@ export default function NewResumePage() {
                       value={jobTitle}
                       onChange={(event) => setJobTitle(event.target.value)}
                       placeholder="Frontend Developer"
-                      className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3 outline-none transition focus:border-zinc-400"
+                      className="w-full rounded-xl border border-zinc-700/60 bg-zinc-950/80 px-4 py-3 outline-none transition-all duration-300 focus:border-violet-400/50 focus:shadow-[0_0_15px_rgba(139,92,246,0.1)] focus:bg-zinc-950"
                     />
                   </label>
 
@@ -1547,7 +1547,7 @@ export default function NewResumePage() {
                         clearFieldError("email");
                       }}
                       placeholder="name@example.com"
-                      className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3 outline-none transition focus:border-zinc-400"
+                      className="w-full rounded-xl border border-zinc-700/60 bg-zinc-950/80 px-4 py-3 outline-none transition-all duration-300 focus:border-violet-400/50 focus:shadow-[0_0_15px_rgba(139,92,246,0.1)] focus:bg-zinc-950"
                     />
                     {formErrors.email && (
                       <p className="mt-2 text-sm text-red-400">
@@ -1568,7 +1568,7 @@ export default function NewResumePage() {
                         clearFieldError("phone");
                       }}
                       placeholder="+91 98765 43210"
-                      className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3 outline-none transition focus:border-zinc-400"
+                      className="w-full rounded-xl border border-zinc-700/60 bg-zinc-950/80 px-4 py-3 outline-none transition-all duration-300 focus:border-violet-400/50 focus:shadow-[0_0_15px_rgba(139,92,246,0.1)] focus:bg-zinc-950"
                     />
                     {formErrors.phone && (
                       <p className="mt-2 text-sm text-red-400">
@@ -1593,7 +1593,7 @@ export default function NewResumePage() {
                         type="button"
                         onClick={handleImproveSummary}
                         disabled={isImprovingSummary}
-                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-violet-500/30 bg-violet-500/10 px-3 py-1.5 text-xs font-semibold text-violet-300 transition hover:bg-violet-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+                        className="shimmer-btn inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-violet-500/30 bg-violet-500/10 px-3 py-1.5 text-xs font-semibold text-violet-300 transition-all duration-300 hover:bg-violet-500/20 hover:border-violet-400/50 hover:shadow-[0_0_20px_rgba(139,92,246,0.2)] disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {isImprovingSummary ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1950,14 +1950,14 @@ export default function NewResumePage() {
             )}
           </section>
 
-          <section className="rounded-3xl border border-zinc-800 bg-zinc-900/40 p-5 sm:p-8 lg:h-full lg:overflow-y-auto">
-            <p className="mb-5 text-sm uppercase tracking-[0.22em] text-zinc-500">
+          <section className="rounded-3xl glass-card p-5 sm:p-8 lg:h-full lg:overflow-y-auto custom-scrollbar">
+            <p className="mb-5 text-sm uppercase tracking-[0.22em] text-zinc-500 animate-fade-in">
               Live Preview
             </p>
 
             <div
               ref={resumePreviewRef}
-              className="mx-auto h-[1123px] w-full max-w-[794px] overflow-hidden bg-white p-8 font-[Arial] text-zinc-900 shadow-2xl sm:p-12"
+              className="resume-preview mx-auto h-[1123px] w-full max-w-[794px] overflow-hidden bg-white px-12 py-11 text-zinc-900 shadow-[0_4px_40px_rgba(0,0,0,0.4)] sm:px-14 sm:py-12"
             >
               <div
                 ref={resumeContentRef}
@@ -1967,22 +1967,22 @@ export default function NewResumePage() {
                   width: `${100 / resumeScale}%`,
                 }}
               >
-              <header className="border-b border-zinc-300 pb-6">
-                <h2 className="text-[30px] font-bold leading-tight tracking-[-0.02em]">
+              <header className="border-b-2 border-[#1a365d] pb-5">
+                <h2 className="text-[28px] font-bold leading-tight tracking-[-0.01em] text-[#1a365d]">
                   {fullName || "Your Name"}
                 </h2>
                 {jobTitle && (
-                  <p className="mt-1 text-[14px] font-medium text-zinc-600">{jobTitle}</p>
+                  <p className="mt-1.5 text-[13px] font-medium uppercase tracking-[0.08em] text-zinc-500">{jobTitle}</p>
                 )}
-                <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-normal text-zinc-600">
+                <div className="mt-3 flex flex-wrap items-center gap-x-1.5 text-[10.5px] text-zinc-600">
                   <span>{email || "email@example.com"}</span>
-                  {phone && <span>{phone}</span>}
+                  {phone && <><span className="text-zinc-300">|</span><span>{phone}</span></>}
                 </div>
               </header>
 
               {summary && (
                 <PreviewSection title="Professional Summary">
-                  <p className="whitespace-pre-wrap text-[12px] leading-5.5 text-zinc-700">
+                  <p className="whitespace-pre-wrap text-[11.5px] leading-[1.55] text-zinc-700">
                     {summary}
                   </p>
                 </PreviewSection>
@@ -1995,13 +1995,13 @@ export default function NewResumePage() {
                       <div key={item.id}>
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
-                            <p className="font-medium text-zinc-900">{item.degree}</p>
-                            <p className="mt-1 text-sm text-zinc-600">
+                            <p className="text-[12px] font-semibold text-zinc-900">{item.degree}</p>
+                            <p className="mt-0.5 text-[11px] italic text-zinc-500">
                               {item.institution}
                             </p>
                           </div>
                           {(item.startYear || item.endYear) && (
-                            <p className="text-sm text-zinc-500">
+                            <p className="text-[11px] text-zinc-500">
                               {item.startYear}
                               {item.startYear && item.endYear ? " – " : ""}
                               {item.endYear}
@@ -2021,13 +2021,13 @@ export default function NewResumePage() {
                       <div key={item.id}>
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
-                            <p className="font-medium text-zinc-900">{item.role}</p>
-                            <p className="mt-1 text-sm text-zinc-600">
+                            <p className="text-[12px] font-semibold text-zinc-900">{item.role}</p>
+                            <p className="mt-0.5 text-[11px] italic text-zinc-500">
                               {item.company}
                             </p>
                           </div>
                           {(item.startDate || item.endDate) && (
-                            <p className="text-sm text-zinc-500">
+                            <p className="text-[11px] text-zinc-500">
                               {item.startDate}
                               {item.startDate && item.endDate ? " – " : ""}
                               {item.endDate}
@@ -2035,9 +2035,14 @@ export default function NewResumePage() {
                           )}
                         </div>
                         {item.description && (
-                          <p className="mt-2 whitespace-pre-wrap text-[12px] leading-5.5 text-zinc-700">
-                            {item.description}
-                          </p>
+                          <div className="mt-1.5 space-y-0.5 text-[11.5px] leading-[1.55] text-zinc-700">
+                            {item.description.split('\n').filter(Boolean).map((line, i) => (
+                              <div key={i} className="flex gap-2">
+                                <span className="mt-[6px] h-[4px] w-[4px] shrink-0 rounded-full bg-zinc-500" />
+                                <span>{line.replace(/^[-•*]\s*/, '')}</span>
+                              </div>
+                            ))}
+                          </div>
                         )}
                       </div>
                     ))}
@@ -2052,9 +2057,9 @@ export default function NewResumePage() {
                       <div key={item.id}>
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
-                            <p className="font-medium text-zinc-900">{item.name}</p>
+                            <p className="text-[12px] font-semibold text-zinc-900">{item.name}</p>
                             {item.technologies && (
-                              <p className="mt-1 text-sm text-zinc-600">
+                              <p className="mt-0.5 text-[11px] italic text-zinc-500">
                                 {item.technologies}
                               </p>
                             )}
@@ -2071,9 +2076,14 @@ export default function NewResumePage() {
                           )}
                         </div>
                         {item.description && (
-                          <p className="mt-2 whitespace-pre-wrap text-[12px] leading-5.5 text-zinc-700">
-                            {item.description}
-                          </p>
+                          <div className="mt-1.5 space-y-0.5 text-[11.5px] leading-[1.55] text-zinc-700">
+                            {item.description.split('\n').filter(Boolean).map((line, i) => (
+                              <div key={i} className="flex gap-2">
+                                <span className="mt-[6px] h-[4px] w-[4px] shrink-0 rounded-full bg-zinc-500" />
+                                <span>{line.replace(/^[-•*]\s*/, '')}</span>
+                              </div>
+                            ))}
+                          </div>
                         )}
                       </div>
                     ))}
@@ -2083,11 +2093,9 @@ export default function NewResumePage() {
 
               {skills.length > 0 && (
                 <PreviewSection title="Skills">
-                  <div className="flex flex-wrap gap-x-3 gap-y-2 text-sm text-zinc-700">
-                    {skills.map((skill) => (
-                      <span key={skill}>{skill}</span>
-                    ))}
-                  </div>
+                  <p className="text-[11.5px] leading-[1.6] text-zinc-700">
+                    {skills.join('  •  ')}
+                  </p>
                 </PreviewSection>
               )}
 
@@ -2098,9 +2106,9 @@ export default function NewResumePage() {
                       <div key={item.id}>
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
-                            <p className="font-medium text-zinc-900">{item.name}</p>
+                            <p className="text-[12px] font-semibold text-zinc-900">{item.name}</p>
                             {item.issuer && (
-                              <p className="mt-1 text-sm text-zinc-600">
+                              <p className="mt-0.5 text-[11px] italic text-zinc-500">
                                 {item.issuer}
                               </p>
                             )}
@@ -2192,14 +2200,14 @@ function EntryCard({
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
+    <div className="rounded-2xl glass-card glass-card-hover p-4 animate-scale-in">
       <div className="flex items-center justify-between gap-4">
         <p className="text-sm font-medium text-zinc-300">{label}</p>
         {canDelete && (
           <button
             type="button"
             onClick={onDelete}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-zinc-900 hover:text-red-400"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-500 transition-all duration-300 hover:bg-red-500/10 hover:text-red-400 hover:shadow-[0_0_12px_rgba(239,68,68,0.15)]"
             aria-label={`Remove ${label}`}
           >
             <Trash2 className="h-4 w-4" />
@@ -2235,7 +2243,7 @@ function Field({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
-        className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3 outline-none transition focus:border-zinc-400"
+        className="w-full rounded-xl border border-zinc-700/60 bg-zinc-950/80 px-4 py-3 outline-none transition-all duration-300 focus:border-violet-400/50 focus:shadow-[0_0_15px_rgba(139,92,246,0.1)] focus:bg-zinc-950"
       />
     </label>
   );
@@ -2276,7 +2284,7 @@ function TextAreaField({
             type="button"
             onClick={onImprove}
             disabled={isImproving}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-violet-500/30 bg-violet-500/10 px-3 py-1.5 text-xs font-semibold text-violet-300 transition hover:bg-violet-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+            className="shimmer-btn inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-violet-500/30 bg-violet-500/10 px-3 py-1.5 text-xs font-semibold text-violet-300 transition-all duration-300 hover:bg-violet-500/20 hover:border-violet-400/50 hover:shadow-[0_0_20px_rgba(139,92,246,0.2)] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isImproving ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -2300,10 +2308,10 @@ function PreviewSection({
 }) {
   return (
     <section className="mt-5">
-      <h3 className="border-b border-zinc-300 pb-1 text-[11px] font-bold uppercase tracking-[0.16em] text-zinc-900">
+      <h3 className="border-b-[1.5px] border-[#1a365d] pb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#1a365d]">
         {title}
       </h3>
-      <div className="mt-2.5 text-[12px] leading-5.5">{children}</div>
+      <div className="mt-3 text-[11.5px] leading-[1.55]">{children}</div>
     </section>
   );
 }

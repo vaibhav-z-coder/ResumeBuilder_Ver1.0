@@ -175,7 +175,7 @@ export default function ResumesPage() {
             Analyze Resume
           </Link>
         </div>
-        <div className="flex flex-col gap-5 border-b border-zinc-800 pb-7 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-5 border-b border-zinc-800 pb-7 sm:flex-row sm:items-end sm:justify-between animate-fade-in-up">
           <div>
             <p className="text-sm font-medium uppercase tracking-[0.22em] text-zinc-500">
               Resume Workspace
@@ -199,9 +199,9 @@ export default function ResumesPage() {
               Refresh
             </button>
 
-            <Link
+             <Link
               href="/builder/new"
-              className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-zinc-200"
+              className="shimmer-btn inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-500 to-sky-500 px-4 py-2.5 text-sm font-semibold text-white transition-all duration-300 hover:shadow-[0_0_25px_rgba(139,92,246,0.3)] hover:-translate-y-0.5"
             >
               <Plus className="h-4 w-4" />
               New resume
@@ -221,7 +221,7 @@ export default function ResumesPage() {
             {error}
           </div>
         ) : resumes.length === 0 ? (
-          <div className="mt-8 rounded-3xl border border-dashed border-zinc-700 bg-zinc-900/40 px-6 py-16 text-center">
+          <div className="mt-8 rounded-3xl border border-dashed border-zinc-700 bg-zinc-900/40 px-6 py-16 text-center animate-fade-in-up">
             <FileText className="mx-auto h-10 w-10 text-zinc-600" />
             <h2 className="mt-5 text-xl font-semibold">No resumes saved yet</h2>
             <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-zinc-500">
@@ -234,13 +234,19 @@ export default function ResumesPage() {
               <Plus className="h-4 w-4" />
               Build your first resume
             </Link>
+            <div className="mx-auto mt-8 flex justify-center gap-3">
+              <div className="h-2 w-2 animate-float rounded-full bg-violet-400/40" style={{ animationDelay: '0ms' }} />
+              <div className="h-2 w-2 animate-float rounded-full bg-sky-400/40" style={{ animationDelay: '200ms' }} />
+              <div className="h-2 w-2 animate-float rounded-full bg-emerald-400/40" style={{ animationDelay: '400ms' }} />
+            </div>
           </div>
         ) : (
           <section className="mt-8 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-            {resumes.map((resume) => (
+            {resumes.map((resume, index) => (
               <article
                 key={resume.id}
-                className="group relative overflow-hidden rounded-[28px] border border-white/[0.08] bg-[linear-gradient(145deg,rgba(24,24,27,0.98),rgba(9,9,11,0.96))] p-5 shadow-[0_22px_70px_rgba(0,0,0,0.34)] backdrop-blur-xl transition duration-300 hover:-translate-y-1.5 hover:border-violet-400/25 hover:shadow-[0_30px_90px_rgba(0,0,0,0.5)]"
+                className="group gradient-border relative overflow-hidden rounded-[28px] border border-white/[0.08] bg-[linear-gradient(145deg,rgba(24,24,27,0.98),rgba(9,9,11,0.96))] p-5 shadow-[0_22px_70px_rgba(0,0,0,0.34)] backdrop-blur-xl transition-all duration-500 hover:-translate-y-2 hover:border-violet-400/25 hover:shadow-[0_30px_90px_rgba(0,0,0,0.5),0_0_40px_rgba(139,92,246,0.08)] animate-fade-in-up"
+                style={{ animationDelay: `${index * 100}ms` }}
               >
                 <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
                 <div className="pointer-events-none absolute -right-16 -top-16 h-36 w-36 rounded-full bg-violet-500/[0.08] blur-3xl transition duration-500 group-hover:bg-violet-500/[0.14]" />
