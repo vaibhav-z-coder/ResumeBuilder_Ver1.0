@@ -156,8 +156,10 @@ const createPdfFromJpeg = async (
   links: Array<{ url: string; left: number; top: number; width: number; height: number }> = [],
 ) => {
   const jpegBytes = new Uint8Array(await jpegBlob.arrayBuffer());
-  const pageWidth = 595.28;
-  const pageHeight = 841.89;
+  const pageWidth = 595.28; // Standard A4 width in points
+  const pageHeight = 841.89; // Standard A4 height in points
+  
+  // Calculate scaling factors to fit image within A4 bounds
   const scale = Math.min(pageWidth / imageWidth, pageHeight / imageHeight);
   const drawWidth = imageWidth * scale;
   const drawHeight = imageHeight * scale;
@@ -169,30 +171,37 @@ const createPdfFromJpeg = async (
   const offsets: number[] = [0];
   let byteLength = 0;
 
+  // Append text segment to the output array
   const pushText = (value: string) => {
     const bytes = encoder.encode(value);
     chunks.push(bytes);
     byteLength += bytes.length;
   };
 
+  // Append binary bytes directly (useful for jpeg data)
   const pushBytes = (value: Uint8Array) => {
     chunks.push(value);
     byteLength += value.length;
   };
 
+  // Track byte offsets for the cross-reference (xref) table
   const startObject = (id: number) => {
     offsets[id] = byteLength;
     pushText(`${id} 0 obj\n`);
   };
 
+  // Write PDF magic header
   pushText("%PDF-1.4\n");
 
+  // Root Catalog object referencing the pages tree
   startObject(1);
   pushText("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
 
+  // Pages tree containing our single page
   startObject(2);
   pushText("<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
 
+  // Page layout linking content stream, image resource, and hyperlink annotations
   startObject(3);
   let pageObj = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R`;
   if (links.length > 0) {
@@ -202,6 +211,7 @@ const createPdfFromJpeg = async (
   pageObj += " >>\nendobj\n";
   pushText(pageObj);
 
+  // Embed the high-resolution JPEG binary stream inside the page structure
   startObject(4);
   pushText(
     `<< /Type /XObject /Subtype /Image /Width ${imageWidth} /Height ${imageHeight} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`,
@@ -209,6 +219,7 @@ const createPdfFromJpeg = async (
   pushBytes(jpegBytes);
   pushText("\nendstream\nendobj\n");
 
+  // Graphics matrix setup mapping image space size and offset inside standard A4 point bounds
   const content = `q\n${drawWidth.toFixed(2)} 0 0 ${drawHeight.toFixed(2)} ${offsetX.toFixed(2)} ${offsetY.toFixed(2)} cm\n/Im0 Do\nQ\n`;
   const contentBytes = encoder.encode(content);
 
@@ -217,7 +228,7 @@ const createPdfFromJpeg = async (
   pushBytes(contentBytes);
   pushText("endstream\nendobj\n");
 
-  // Generate Link Annotations
+  // Map DOM relative link rectangles to the PDF coordinates systems (inverts Y axis)
   links.forEach((link, i) => {
     startObject(6 + i);
     const domWidth = imageWidth / 2;
@@ -230,7 +241,7 @@ const createPdfFromJpeg = async (
     const pdfRight = (link.left + link.width) * scaleX;
     const pdfBottom = (domHeight - link.top) * scaleY;
 
-    // Escape parenthesis in URLs for PDF format compatibility
+    // Prevent URL string characters from breaking PDF syntax
     const safeUrl = link.url.replace(/[()]/g, "\\$&");
 
     pushText(
@@ -238,6 +249,7 @@ const createPdfFromJpeg = async (
     );
   });
 
+  // Write Xref and trailer sections wrapping up the document
   const xrefOffset = byteLength;
   const totalObjects = 5 + links.length;
   pushText(`xref\n0 ${totalObjects + 1}\n0000000000 65535 f \n`);
@@ -793,8 +805,8 @@ export default function NewResumePage() {
     contentEl.style.width = "100%";
 
     try {
-      const exportWidth = 794;
-      const exportHeight = 1123;
+      const exportWidth = 794; // Fixed standard A4 width target
+      const exportHeight = 1123; // Fixed standard A4 height target
       const exportOptions = {
         backgroundColor: "#ffffff",
         cacheBust: true,
@@ -809,6 +821,7 @@ export default function NewResumePage() {
       };
 
       // Extract links coordinates relative to the preview element
+      // Maps active links relative to the bounding box offset
       const previewRect = previewEl.getBoundingClientRect();
       const scaleX = exportWidth / previewRect.width;
       const scaleY = exportHeight / previewRect.height;
@@ -823,6 +836,7 @@ export default function NewResumePage() {
         };
       });
 
+      // Capture image data URL using html-to-image clone system
       const jpegDataUrl = await toJpeg(previewEl, exportOptions);
       const response = await fetch(jpegDataUrl);
       if (!response.ok) {
@@ -830,6 +844,7 @@ export default function NewResumePage() {
       }
       const jpegBlob = await response.blob();
 
+      // Compile raw JPEG byte stream and link annotations into standard A4 PDF document
       const pdfBlob = await createPdfFromJpeg(
         jpegBlob,
         exportWidth * 2,
@@ -840,7 +855,7 @@ export default function NewResumePage() {
     } catch (error) {
       console.error("PDF generation failed:", error);
     } finally {
-      // Restore scale
+      // Restore dynamic scale to maintain correct live preview rendering in builder view
       contentEl.style.transform = originalTransform;
       contentEl.style.width = originalWidth;
     }

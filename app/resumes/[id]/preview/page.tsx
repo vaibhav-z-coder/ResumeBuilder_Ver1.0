@@ -14,6 +14,12 @@ import {
   Printer,
 } from "lucide-react";
 
+/**
+ * ──────────────────────────────────────────────────────────────────────────────
+ * TYPE DEFINITIONS
+ * ──────────────────────────────────────────────────────────────────────────────
+ */
+
 type EducationItem = {
   id: string;
   degree: string;
@@ -68,6 +74,15 @@ type ResumeResponse = {
   resume?: Resume;
 };
 
+/**
+ * ──────────────────────────────────────────────────────────────────────────────
+ * HELPER UTILITIES
+ * ──────────────────────────────────────────────────────────────────────────────
+ */
+
+/**
+ * Normalizes loose JSON properties from API into consistent string arrays.
+ */
 const normalizeItems = (value: unknown) => {
   if (!Array.isArray(value)) {
     return [];
@@ -90,7 +105,9 @@ const normalizeItems = (value: unknown) => {
     .filter(Boolean);
 };
 
-
+/**
+ * Downloads a generated file blob inside the user's browser.
+ */
 const downloadBlob = (blob: Blob, filename: string) => {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
@@ -102,6 +119,9 @@ const downloadBlob = (blob: Blob, filename: string) => {
   URL.revokeObjectURL(url);
 };
 
+/**
+ * Safely fetches data URL string and converts it to a standard Blob object.
+ */
 const dataUrlToBlob = async (dataUrl: string) => {
   const response = await fetch(dataUrl);
 
@@ -112,7 +132,11 @@ const dataUrlToBlob = async (dataUrl: string) => {
   return response.blob();
 };
 
-
+/**
+ * Generates a valid PDF/1.4 binary stream programmatically.
+ * Embeds the high-resolution JPEG image directly as an XObject stream (/DCTDecode)
+ * and maps all document hyperlinks as clickable URI Annotations (/Annots).
+ */
 const createPdfFromJpeg = async (
   jpegBlob: Blob,
   imageWidth: number,
@@ -120,8 +144,10 @@ const createPdfFromJpeg = async (
   links: Array<{ url: string; left: number; top: number; width: number; height: number }> = [],
 ) => {
   const jpegBytes = new Uint8Array(await jpegBlob.arrayBuffer());
-  const pageWidth = 595.28;
-  const pageHeight = 841.89;
+  const pageWidth = 595.28; // Standard A4 width in PostScript points
+  const pageHeight = 841.89; // Standard A4 height in PostScript points
+  
+  // Fit image to page bounds maintaining aspect ratio
   const scale = Math.min(pageWidth / imageWidth, pageHeight / imageHeight);
   const drawWidth = imageWidth * scale;
   const drawHeight = imageHeight * scale;
@@ -133,30 +159,37 @@ const createPdfFromJpeg = async (
   const offsets: number[] = [0];
   let byteLength = 0;
 
+  // Appends textual string to the PDF builder buffer
   const pushText = (value: string) => {
     const bytes = encoder.encode(value);
     chunks.push(bytes);
     byteLength += bytes.length;
   };
 
+  // Appends raw binary bytes (like image streams) to the PDF buffer
   const pushBytes = (value: Uint8Array) => {
     chunks.push(value);
     byteLength += value.length;
   };
 
+  // Marks the beginning of a PDF object definition for the cross-reference table (xref)
   const startObject = (id: number) => {
     offsets[id] = byteLength;
     pushText(`${id} 0 obj\n`);
   };
 
+  // 1. Write standard PDF header
   pushText("%PDF-1.4\n");
 
+  // 2. Catalog object referencing the root pages collection
   startObject(1);
   pushText("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
 
+  // 3. Pages registry object holding the layout list
   startObject(2);
   pushText("<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
 
+  // 4. Page structure descriptor linking content, resources, and optional hyperlinks
   startObject(3);
   let pageObj = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R`;
   if (links.length > 0) {
@@ -166,6 +199,7 @@ const createPdfFromJpeg = async (
   pageObj += " >>\nendobj\n";
   pushText(pageObj);
 
+  // 5. Image metadata dictionary and binary stream embedding
   startObject(4);
   pushText(
     `<< /Type /XObject /Subtype /Image /Width ${imageWidth} /Height ${imageHeight} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`,
@@ -173,6 +207,7 @@ const createPdfFromJpeg = async (
   pushBytes(jpegBytes);
   pushText("\nendstream\nendobj\n");
 
+  // 6. Graphics command stream mapping coordinates to render the image properly
   const content = `q\n${drawWidth.toFixed(2)} 0 0 ${drawHeight.toFixed(2)} ${offsetX.toFixed(2)} ${offsetY.toFixed(2)} cm\n/Im0 Do\nQ\n`;
   const contentBytes = encoder.encode(content);
 
@@ -181,20 +216,23 @@ const createPdfFromJpeg = async (
   pushBytes(contentBytes);
   pushText("endstream\nendobj\n");
 
-  // Generate Link Annotations
+  // 7. Write interactive Hyperlink Annotations mapping DOM bounding coordinates to the PDF layout
   links.forEach((link, i) => {
     startObject(6 + i);
     const domWidth = imageWidth / 2;
     const domHeight = imageHeight / 2;
+    
+    // Scale ratios translating DOM pixel space to PDF layout point space
     const scaleX = pageWidth / domWidth;
     const scaleY = pageHeight / domHeight;
 
+    // PDF coordinate system originates from the bottom-left corner of standard pages
     const pdfLeft = link.left * scaleX;
     const pdfTop = (domHeight - (link.top + link.height)) * scaleY;
     const pdfRight = (link.left + link.width) * scaleX;
     const pdfBottom = (domHeight - link.top) * scaleY;
 
-    // Escape parenthesis in URLs for PDF format compatibility
+    // Escape any parenthesis inside the URI to prevent corrupting PDF syntax
     const safeUrl = link.url.replace(/[()]/g, "\\$&");
 
     pushText(
@@ -202,6 +240,7 @@ const createPdfFromJpeg = async (
     );
   });
 
+  // 8. Output cross-reference table (xref) for quick file index lookups
   const xrefOffset = byteLength;
   const totalObjects = 5 + links.length;
   pushText(`xref\n0 ${totalObjects + 1}\n0000000000 65535 f \n`);
@@ -209,6 +248,7 @@ const createPdfFromJpeg = async (
     pushText(`${String(offsets[index]).padStart(10, "0")} 00000 n \n`);
   }
 
+  // 9. Conclude PDF stream with file trailer structure
   pushText(
     `trailer\n<< /Size ${totalObjects + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`,
   );
@@ -217,6 +257,12 @@ const createPdfFromJpeg = async (
     type: "application/pdf",
   });
 };
+
+/**
+ * ──────────────────────────────────────────────────────────────────────────────
+ * PAGE COMPONENT
+ * ──────────────────────────────────────────────────────────────────────────────
+ */
 
 export default function ResumePreviewPage() {
   const params = useParams<{ id: string }>();
@@ -231,6 +277,7 @@ export default function ResumePreviewPage() {
   const [message, setMessage] = useState("");
   const [isDownloading, setIsDownloading] = useState(false);
 
+  // Navigates back, defaulting to the resume management workspace dashboard
   const handleBack = () => {
     if (window.history.length > 1) {
       router.back();
@@ -240,6 +287,7 @@ export default function ResumePreviewPage() {
     router.push("/resumes");
   };
 
+  // Load the requested resume from user's account database on mount
   useEffect(() => {
     let isMounted = true;
 
@@ -296,6 +344,7 @@ export default function ResumePreviewPage() {
     };
   }, [resumeId, router]);
 
+  // Captures the DOM layout, transforms coordinates, and triggers PNG or interactive PDF download
   const downloadResume = async (format: "png" | "pdf") => {
     if (!previewRef.current || !resume || isDownloading) {
       return;
@@ -305,6 +354,7 @@ export default function ResumePreviewPage() {
       setIsDownloading(true);
       setMessage("");
 
+      // Ensure all web fonts are fully loaded to avoid missing typographic features in screenshot
       await document.fonts.ready;
 
       const element = previewRef.current;
@@ -322,12 +372,14 @@ export default function ResumePreviewPage() {
           boxShadow: "none",
         },
       };
+      
       const safeTitle = (resume.title || resume.fullName || "resume")
         .trim()
         .replace(/[^a-z0-9]+/gi, "-")
         .replace(/^-+|-+$/g, "")
         .toLowerCase();
 
+      // Handle PNG exports
       if (format === "png") {
         const pngDataUrl = await toPng(element, exportOptions);
         const pngBlob = await dataUrlToBlob(pngDataUrl);
@@ -335,7 +387,8 @@ export default function ResumePreviewPage() {
         return;
       }
 
-      // Extract links coordinates relative to the article element
+      // Handle interactive PDF exports:
+      // 1. Gather all local clickable links (a) coordinates inside the relative DOM element context
       const previewRect = element.getBoundingClientRect();
       const scaleX = exportWidth / previewRect.width;
       const scaleY = exportHeight / previewRect.height;
@@ -350,12 +403,14 @@ export default function ResumePreviewPage() {
         };
       });
 
+      // 2. Take high-fidelity JPEG screenshot representing the styled DOM tree
       const jpegDataUrl = await toJpeg(element, {
         ...exportOptions,
         quality: 0.95,
       });
       const jpegBlob = await dataUrlToBlob(jpegDataUrl);
 
+      // 3. Compile the PDF containing the embedded image and interactive links
       const pdfBlob = await createPdfFromJpeg(
         jpegBlob,
         exportWidth * 2,
@@ -375,6 +430,7 @@ export default function ResumePreviewPage() {
     }
   };
 
+  // Triggers auto-downloads if specified in routing queries (e.g. ?download=pdf)
   useEffect(() => {
     const requestedFormat = searchParams.get("download");
 
@@ -395,7 +451,7 @@ export default function ResumePreviewPage() {
     return () => window.clearTimeout(timer);
   }, [resume, router, searchParams]);
 
-  // Helper components and custom rendering instead of sections map
+  // Helper preview section component wrapping children with proper visual header styling
   const PreviewSection = ({
     title,
     children,
@@ -447,6 +503,7 @@ export default function ResumePreviewPage() {
   return (
     <main className="min-h-screen bg-zinc-950 px-4 py-6 text-white print:bg-white print:p-0">
       <div className="mx-auto max-w-5xl">
+        {/* Workspace Toolbar Controls */}
         <div className="mb-6 flex flex-col gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
           <button
             type="button"
@@ -508,6 +565,8 @@ export default function ResumePreviewPage() {
             {message}
           </div>
         )}
+        
+        {/* Rendered A4 Printable Area */}
         <article
           ref={previewRef}
           className="resume-preview mx-auto min-h-[1120px] max-w-[820px] bg-white px-12 py-11 text-zinc-900 shadow-[0_4px_40px_rgba(0,0,0,0.4)] print:min-h-0 print:max-w-none print:shadow-none sm:px-14 sm:py-12"
@@ -535,7 +594,7 @@ export default function ResumePreviewPage() {
             </PreviewSection>
           )}
 
-          {/* Education */}
+          {/* Education Section */}
           {Array.isArray(resume.education) && resume.education.filter(Boolean).length > 0 && (
             <PreviewSection title="Education">
               <div className="space-y-5">
@@ -562,7 +621,7 @@ export default function ResumePreviewPage() {
             </PreviewSection>
           )}
 
-          {/* Experience */}
+          {/* Experience Section */}
           {Array.isArray(resume.experience) && resume.experience.filter(Boolean).length > 0 && (
             <PreviewSection title="Experience">
               <div className="space-y-6">
@@ -599,7 +658,7 @@ export default function ResumePreviewPage() {
             </PreviewSection>
           )}
 
-          {/* Projects */}
+          {/* Projects Section */}
           {Array.isArray(resume.projects) && resume.projects.filter(Boolean).length > 0 && (
             <PreviewSection title="Projects">
               <div className="space-y-6">
@@ -641,7 +700,7 @@ export default function ResumePreviewPage() {
             </PreviewSection>
           )}
 
-          {/* Skills */}
+          {/* Skills Section */}
           {Array.isArray(resume.skills) && resume.skills.filter(Boolean).length > 0 && (
             <PreviewSection title="Skills">
               <p className="text-[11.5px] leading-[1.6] text-zinc-700">
@@ -650,7 +709,7 @@ export default function ResumePreviewPage() {
             </PreviewSection>
           )}
 
-          {/* Certifications */}
+          {/* Certifications Section */}
           {Array.isArray(resume.certifications) && resume.certifications.filter(Boolean).length > 0 && (
             <PreviewSection title="Certifications">
               <div className="space-y-4">
