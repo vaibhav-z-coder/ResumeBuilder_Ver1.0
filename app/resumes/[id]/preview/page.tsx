@@ -430,65 +430,60 @@ export default function ResumePreviewPage() {
         )}
         <article
           ref={previewRef}
-          className="mx-auto min-h-[1120px] max-w-[820px] bg-white px-10 py-12 text-zinc-900 shadow-2xl print:min-h-0 print:max-w-none print:shadow-none sm:px-14 sm:py-14"
+          className="resume-preview mx-auto min-h-[1120px] max-w-[820px] bg-white px-12 py-11 text-zinc-900 shadow-[0_4px_40px_rgba(0,0,0,0.4)] print:min-h-0 print:max-w-none print:shadow-none sm:px-14 sm:py-12"
         >
-          <header className="border-b-2 border-zinc-900 pb-6">
-            <p className="text-xs font-semibold uppercase tracking-[0.26em] text-zinc-500">
-              {resume.title || "Professional Resume"}
-            </p>
-            <h1 className="mt-3 text-4xl font-bold tracking-tight text-zinc-950">
+          <header className="border-b-2 border-[#1a365d] pb-5">
+            <h1 className="text-[28px] font-bold leading-tight tracking-[-0.01em] text-[#1a365d]" style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}>
               {resume.fullName || "Unnamed Candidate"}
             </h1>
-
             {resume.jobTitle && (
-              <p className="mt-2 text-lg font-medium text-zinc-600">
+              <p className="mt-1.5 text-[13px] font-medium uppercase tracking-[0.08em] text-zinc-500">
                 {resume.jobTitle}
               </p>
             )}
-
-            <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-zinc-600">
+            <div className="mt-3 flex flex-wrap items-center gap-x-1.5 text-[10.5px] text-zinc-600">
               {resume.email && <span>{resume.email}</span>}
-              {resume.phone && <span>{resume.phone}</span>}
+              {resume.phone && <><span className="text-zinc-300">|</span><span>{resume.phone}</span></>}
             </div>
           </header>
 
           {resume.summary && (
-            <section className="mt-8">
-              <h2 className="text-sm font-bold uppercase tracking-[0.2em] text-zinc-900">
+            <section className="mt-5">
+              <h2 className="border-b-[1.5px] border-[#1a365d] pb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#1a365d]">
                 Professional Summary
               </h2>
-              <p className="mt-3 whitespace-pre-line text-sm leading-7 text-zinc-700">
+              <p className="mt-3 whitespace-pre-line text-[11.5px] leading-[1.55] text-zinc-700">
                 {resume.summary}
               </p>
             </section>
           )}
 
-          <div className="mt-8 space-y-8">
+          <div className="mt-2 space-y-1">
             {sections.map(([label, items]) =>
               items.length > 0 ? (
-                <section key={label}>
-                  <h2 className="border-b border-zinc-300 pb-2 text-sm font-bold uppercase tracking-[0.2em] text-zinc-900">
+                <section key={label} className="mt-5">
+                  <h2 className="border-b-[1.5px] border-[#1a365d] pb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#1a365d]">
                     {label}
                   </h2>
 
                   {label === "Skills" ? (
-                    <p className="mt-4 break-words text-sm leading-6 text-zinc-700 [overflow-wrap:anywhere]">
-                      {items.join(", ")}
+                    <p className="mt-3 text-[11.5px] leading-[1.6] text-zinc-700">
+                      {items.join('  \u2022  ')}
                     </p>
                   ) : (
-                    <ul className="mt-4 space-y-3">
+                    <div className="mt-3 space-y-2">
                       {items.map((item, index) => (
-                        <li
+                        <div
                           key={`${label}-${index}`}
-                          className="flex gap-3 text-sm leading-6 text-zinc-700"
+                          className="flex gap-2 text-[11.5px] leading-[1.55] text-zinc-700"
                         >
-                          <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-900" />
+                          <span className="mt-[6px] h-[4px] w-[4px] shrink-0 rounded-full bg-zinc-500" />
                           <span className="min-w-0 break-words [overflow-wrap:anywhere]">
                             {item}
                           </span>
-                        </li>
+                        </div>
                       ))}
-                    </ul>
+                    </div>
                   )}
                 </section>
               ) : null,
