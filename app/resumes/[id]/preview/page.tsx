@@ -14,6 +14,39 @@ import {
   Printer,
 } from "lucide-react";
 
+type EducationItem = {
+  id: string;
+  degree: string;
+  institution: string;
+  startYear: string;
+  endYear: string;
+};
+
+type ExperienceItem = {
+  id: string;
+  role: string;
+  company: string;
+  startDate: string;
+  endDate: string;
+  description: string;
+};
+
+type ProjectItem = {
+  id: string;
+  name: string;
+  technologies: string;
+  link: string;
+  description: string;
+};
+
+type CertificationItem = {
+  id: string;
+  name: string;
+  issuer: string;
+  year: string;
+  link: string;
+};
+
 type Resume = {
   id: string;
   title: string;
@@ -22,11 +55,11 @@ type Resume = {
   email: string;
   phone: string;
   summary: string;
-  education: unknown[];
-  experience: unknown[];
-  projects: unknown[];
-  skills: unknown[];
-  certifications: unknown[];
+  education: EducationItem[];
+  experience: ExperienceItem[];
+  projects: ProjectItem[];
+  skills: string[];
+  certifications: CertificationItem[];
 };
 
 type ResumeResponse = {
@@ -319,19 +352,23 @@ export default function ResumePreviewPage() {
     return () => window.clearTimeout(timer);
   }, [resume, router, searchParams]);
 
-  const sections = useMemo(() => {
-    if (!resume) {
-      return [];
-    }
-
-    return [
-      ["Experience", normalizeItems(resume.experience)],
-      ["Education", normalizeItems(resume.education)],
-      ["Projects", normalizeItems(resume.projects)],
-      ["Skills", normalizeItems(resume.skills)],
-      ["Certifications", normalizeItems(resume.certifications)],
-    ] as const;
-  }, [resume]);
+  // Helper components and custom rendering instead of sections map
+  const PreviewSection = ({
+    title,
+    children,
+  }: {
+    title: string;
+    children: React.ReactNode;
+  }) => {
+    return (
+      <section className="mt-5">
+        <h3 className="border-b-[1.5px] border-[#1a365d] pb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#1a365d]">
+          {title}
+        </h3>
+        <div className="mt-3 text-[11.5px] leading-[1.55]">{children}</div>
+      </section>
+    );
+  };
 
   if (isLoading) {
     return (
@@ -448,47 +485,162 @@ export default function ResumePreviewPage() {
           </header>
 
           {resume.summary && (
-            <section className="mt-5">
-              <h2 className="border-b-[1.5px] border-[#1a365d] pb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#1a365d]">
-                Professional Summary
-              </h2>
-              <p className="mt-3 whitespace-pre-line text-[11.5px] leading-[1.55] text-zinc-700">
+            <PreviewSection title="Professional Summary">
+              <p className="whitespace-pre-wrap text-[11.5px] leading-[1.55] text-zinc-700">
                 {resume.summary}
               </p>
-            </section>
+            </PreviewSection>
           )}
 
-          <div className="mt-2 space-y-1">
-            {sections.map(([label, items]) =>
-              items.length > 0 ? (
-                <section key={label} className="mt-5">
-                  <h2 className="border-b-[1.5px] border-[#1a365d] pb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#1a365d]">
-                    {label}
-                  </h2>
-
-                  {label === "Skills" ? (
-                    <p className="mt-3 text-[11.5px] leading-[1.6] text-zinc-700">
-                      {items.join('  \u2022  ')}
-                    </p>
-                  ) : (
-                    <div className="mt-3 space-y-2">
-                      {items.map((item, index) => (
-                        <div
-                          key={`${label}-${index}`}
-                          className="flex gap-2 text-[11.5px] leading-[1.55] text-zinc-700"
-                        >
-                          <span className="mt-[6px] h-[4px] w-[4px] shrink-0 rounded-full bg-zinc-500" />
-                          <span className="min-w-0 break-words [overflow-wrap:anywhere]">
-                            {item}
-                          </span>
-                        </div>
-                      ))}
+          {/* Education */}
+          {Array.isArray(resume.education) && resume.education.filter(Boolean).length > 0 && (
+            <PreviewSection title="Education">
+              <div className="space-y-5">
+                {resume.education.map((item, index) => (
+                  <div key={item.id || index}>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[12px] font-semibold text-zinc-900">{item.degree}</p>
+                        <p className="mt-0.5 text-[11px] italic text-zinc-500">
+                          {item.institution}
+                        </p>
+                      </div>
+                      {(item.startYear || item.endYear) && (
+                        <p className="text-[11px] text-zinc-500">
+                          {item.startYear}
+                          {item.startYear && item.endYear ? " – " : ""}
+                          {item.endYear}
+                        </p>
+                      )}
                     </div>
-                  )}
-                </section>
-              ) : null,
-            )}
-          </div>
+                  </div>
+                ))}
+              </div>
+            </PreviewSection>
+          )}
+
+          {/* Experience */}
+          {Array.isArray(resume.experience) && resume.experience.filter(Boolean).length > 0 && (
+            <PreviewSection title="Experience">
+              <div className="space-y-6">
+                {resume.experience.map((item, index) => (
+                  <div key={item.id || index}>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[12px] font-semibold text-zinc-900">{item.role}</p>
+                        <p className="mt-0.5 text-[11px] italic text-zinc-500">
+                          {item.company}
+                        </p>
+                      </div>
+                      {(item.startDate || item.endDate) && (
+                        <p className="text-[11px] text-zinc-500">
+                          {item.startDate}
+                          {item.startDate && item.endDate ? " – " : ""}
+                          {item.endDate}
+                        </p>
+                      )}
+                    </div>
+                    {item.description && (
+                      <div className="mt-1.5 space-y-0.5 text-[11.5px] leading-[1.55] text-zinc-700">
+                        {item.description.split('\n').filter(Boolean).map((line, i) => (
+                          <div key={i} className="flex gap-2">
+                            <span className="mt-[6px] h-[4px] w-[4px] shrink-0 rounded-full bg-zinc-500" />
+                            <span>{line.replace(/^[-•*]\s*/, '')}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </PreviewSection>
+          )}
+
+          {/* Projects */}
+          {Array.isArray(resume.projects) && resume.projects.filter(Boolean).length > 0 && (
+            <PreviewSection title="Projects">
+              <div className="space-y-6">
+                {resume.projects.map((item, index) => (
+                  <div key={item.id || index}>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[12px] font-semibold text-zinc-900">{item.name}</p>
+                        {item.technologies && (
+                          <p className="mt-0.5 text-[11px] italic text-zinc-500">
+                            {item.technologies}
+                          </p>
+                        )}
+                      </div>
+                      {item.link && (
+                        <a
+                          href={item.link}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-sm text-zinc-500 underline underline-offset-4"
+                        >
+                          View project
+                        </a>
+                      )}
+                    </div>
+                    {item.description && (
+                      <div className="mt-1.5 space-y-0.5 text-[11.5px] leading-[1.55] text-zinc-700">
+                        {item.description.split('\n').filter(Boolean).map((line, i) => (
+                          <div key={i} className="flex gap-2">
+                            <span className="mt-[6px] h-[4px] w-[4px] shrink-0 rounded-full bg-zinc-500" />
+                            <span>{line.replace(/^[-•*]\s*/, '')}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </PreviewSection>
+          )}
+
+          {/* Skills */}
+          {Array.isArray(resume.skills) && resume.skills.filter(Boolean).length > 0 && (
+            <PreviewSection title="Skills">
+              <p className="text-[11.5px] leading-[1.6] text-zinc-700">
+                {resume.skills.join('  •  ')}
+              </p>
+            </PreviewSection>
+          )}
+
+          {/* Certifications */}
+          {Array.isArray(resume.certifications) && resume.certifications.filter(Boolean).length > 0 && (
+            <PreviewSection title="Certifications">
+              <div className="space-y-4">
+                {resume.certifications.map((item, index) => (
+                  <div key={item.id || index}>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[12px] font-semibold text-zinc-900">{item.name}</p>
+                        {item.issuer && (
+                          <p className="mt-0.5 text-[11px] italic text-zinc-500">
+                            {item.issuer}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3 text-sm text-zinc-500">
+                        {item.year && <span>{item.year}</span>}
+                        {item.link && (
+                          <a
+                            href={item.link}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline underline-offset-4"
+                          >
+                            Credential
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </PreviewSection>
+          )}
         </article>
       </div>
     </main>

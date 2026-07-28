@@ -149,6 +149,84 @@ const isValidHttpUrl = (value: string) => {
   }
 };
 
+const createPdfFromJpeg = async (
+  jpegBlob: Blob,
+  imageWidth: number,
+  imageHeight: number,
+) => {
+  const jpegBytes = new Uint8Array(await jpegBlob.arrayBuffer());
+  const pageWidth = 595.28;
+  const pageHeight = 841.89;
+  const scale = Math.min(pageWidth / imageWidth, pageHeight / imageHeight);
+  const drawWidth = imageWidth * scale;
+  const drawHeight = imageHeight * scale;
+  const offsetX = (pageWidth - drawWidth) / 2;
+  const offsetY = (pageHeight - drawHeight) / 2;
+
+  const encoder = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  const offsets: number[] = [0];
+  let byteLength = 0;
+
+  const pushText = (value: string) => {
+    const bytes = encoder.encode(value);
+    chunks.push(bytes);
+    byteLength += bytes.length;
+  };
+
+  const pushBytes = (value: Uint8Array) => {
+    chunks.push(value);
+    byteLength += value.length;
+  };
+
+  const startObject = (id: number) => {
+    offsets[id] = byteLength;
+    pushText(`${id} 0 obj\n`);
+  };
+
+  pushText("%PDF-1.4\n");
+
+  startObject(1);
+  pushText("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+
+  startObject(2);
+  pushText("<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+
+  startObject(3);
+  pushText(
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`,
+  );
+
+  startObject(4);
+  pushText(
+    `<< /Type /XObject /Subtype /Image /Width ${imageWidth} /Height ${imageHeight} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`,
+  );
+  pushBytes(jpegBytes);
+  pushText("\nendstream\nendobj\n");
+
+  const content = `q\n${drawWidth.toFixed(2)} 0 0 ${drawHeight.toFixed(2)} ${offsetX.toFixed(2)} ${offsetY.toFixed(2)} cm\n/Im0 Do\nQ\n`;
+  const contentBytes = encoder.encode(content);
+
+  startObject(5);
+  pushText(`<< /Length ${contentBytes.length} >>\nstream\n`);
+  pushBytes(contentBytes);
+  pushText("endstream\nendobj\n");
+
+  const xrefOffset = byteLength;
+  pushText("xref\n0 6\n0000000000 65535 f \n");
+  for (let index = 1; index <= 5; index += 1) {
+    pushText(`${String(offsets[index]).padStart(10, "0")} 00000 n \n`);
+  }
+
+  pushText(
+    `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`,
+  );
+
+  return new Blob(chunks.map((chunk) => Uint8Array.from(chunk)), {
+    type: "application/pdf",
+  });
+};
+
 export default function NewResumePage() {
   const router = useRouter();
   const [isCheckingSession, setIsCheckingSession] = useState(true);
@@ -672,229 +750,57 @@ export default function NewResumePage() {
   };
 
   const exportAsPdf = async () => {
-    const { jsPDF } = await import("jspdf");
-    const pdf = new jsPDF({
-      orientation: "portrait",
-      unit: "mm",
-      format: "a4",
-      compress: true,
-    });
+    const previewEl = resumePreviewRef.current;
+    const contentEl = resumeContentRef.current;
+    if (!previewEl || !contentEl) {
+      return;
+    }
 
-    const pageWidth = 210;
-    const pageHeight = 297;
-    const marginX = 18;
-    const marginTop = 16;
-    const marginBottom = 16;
-    const contentWidth = pageWidth - marginX * 2;
-    const bottomLimit = pageHeight - marginBottom;
+    const { toJpeg } = await import("html-to-image");
 
-    type PdfBlock =
-      | { type: "section"; text: string }
-      | { type: "entry"; title: string; meta?: string; body?: string; link?: string }
-      | { type: "paragraph"; text: string }
-      | { type: "skills"; text: string };
+    const originalTransform = contentEl.style.transform;
+    const originalWidth = contentEl.style.width;
 
-    const blocks: PdfBlock[] = [];
+    // Reset transform scale temporarily to capture at 100% resolution
+    contentEl.style.transform = "none";
+    contentEl.style.width = "100%";
 
-    if (summary.trim()) {
-      blocks.push(
-        { type: "section", text: "PROFESSIONAL SUMMARY" },
-        { type: "paragraph", text: summary.trim() },
+    try {
+      const exportWidth = 794;
+      const exportHeight = 1123;
+      const exportOptions = {
+        backgroundColor: "#ffffff",
+        cacheBust: true,
+        pixelRatio: 2,
+        skipFonts: true,
+        width: exportWidth,
+        height: exportHeight,
+        style: {
+          margin: "0",
+          boxShadow: "none",
+        },
+      };
+
+      const jpegDataUrl = await toJpeg(previewEl, exportOptions);
+      const response = await fetch(jpegDataUrl);
+      if (!response.ok) {
+        throw new Error("Unable to prepare the downloaded file.");
+      }
+      const jpegBlob = await response.blob();
+
+      const pdfBlob = await createPdfFromJpeg(
+        jpegBlob,
+        exportWidth * 2,
+        exportHeight * 2,
       );
+      downloadBlob(pdfBlob, `${getResumeFileName()}.pdf`);
+    } catch (error) {
+      console.error("PDF generation failed:", error);
+    } finally {
+      // Restore scale
+      contentEl.style.transform = originalTransform;
+      contentEl.style.width = originalWidth;
     }
-
-    if (visibleEducation.length > 0) {
-      blocks.push({ type: "section", text: "EDUCATION" });
-      visibleEducation.forEach((item) => {
-        blocks.push({
-          type: "entry",
-          title: item.degree,
-          meta: [
-            item.institution,
-            [item.startYear, item.endYear].filter(Boolean).join(" - "),
-          ]
-            .filter(Boolean)
-            .join("  |  "),
-        });
-      });
-    }
-
-    if (visibleExperience.length > 0) {
-      blocks.push({ type: "section", text: "EXPERIENCE" });
-      visibleExperience.forEach((item) => {
-        blocks.push({
-          type: "entry",
-          title: item.role,
-          meta: [
-            item.company,
-            [item.startDate, item.endDate].filter(Boolean).join(" - "),
-          ]
-            .filter(Boolean)
-            .join("  |  "),
-          body: item.description.trim(),
-        });
-      });
-    }
-
-    if (visibleProjects.length > 0) {
-      blocks.push({ type: "section", text: "PROJECTS" });
-      visibleProjects.forEach((item) => {
-        blocks.push({
-          type: "entry",
-          title: item.name,
-          meta: item.technologies.trim(),
-          body: item.description.trim(),
-          link: item.link.trim(),
-        });
-      });
-    }
-
-    if (skills.length > 0) {
-      blocks.push(
-        { type: "section", text: "SKILLS" },
-        { type: "skills", text: skills.join("  •  ") },
-      );
-    }
-
-    if (visibleCertifications.length > 0) {
-      blocks.push({ type: "section", text: "CERTIFICATIONS" });
-      visibleCertifications.forEach((item) => {
-        blocks.push({
-          type: "entry",
-          title: item.name,
-          meta: [item.issuer, item.year].filter(Boolean).join("  |  "),
-          link: item.link.trim(),
-        });
-      });
-    }
-
-    const calculateHeight = (bodySize: number) => {
-      let totalHeight = 27;
-
-      blocks.forEach((block) => {
-        if (block.type === "section") {
-          totalHeight += 8;
-          return;
-        }
-
-        if (block.type === "paragraph" || block.type === "skills") {
-          pdf.setFontSize(bodySize);
-          const wrapped = pdf.splitTextToSize(block.text, contentWidth) as string[];
-          totalHeight += wrapped.length * bodySize * 0.43 + 2.8;
-          return;
-        }
-
-        totalHeight += 5.2;
-        if (block.meta) totalHeight += 4;
-
-        if (block.body) {
-          pdf.setFontSize(bodySize);
-          const wrappedBody = pdf.splitTextToSize(block.body, contentWidth) as string[];
-          totalHeight += wrappedBody.length * bodySize * 0.43 + 2.2;
-        }
-
-        if (block.link) totalHeight += 3.8;
-        totalHeight += 1.8;
-      });
-
-      return totalHeight;
-    };
-
-    let bodySize = 10.4;
-    while (bodySize > 8.4 && calculateHeight(bodySize) > bottomLimit - marginTop) {
-      bodySize -= 0.2;
-    }
-
-    let y = marginTop;
-
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(22);
-    pdf.setTextColor(20, 20, 20);
-    pdf.text(fullName.trim() || "Your Name", marginX, y);
-    y += 8.2;
-
-    if (jobTitle.trim()) {
-      pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(11.5);
-      pdf.setTextColor(75, 75, 75);
-      pdf.text(jobTitle.trim(), marginX, y);
-      y += 5.2;
-    }
-
-    const contactLine = [email.trim(), phone.trim()].filter(Boolean).join("  |  ");
-    if (contactLine) {
-      pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(9);
-      pdf.setTextColor(100, 100, 100);
-      pdf.text(contactLine, marginX, y);
-      y += 4.6;
-    }
-
-    pdf.setDrawColor(170, 170, 170);
-    pdf.setLineWidth(0.3);
-    pdf.line(marginX, y, pageWidth - marginX, y);
-    y += 5.2;
-
-    for (const block of blocks) {
-      if (block.type === "section") {
-        y += 1.2;
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(10.5);
-        pdf.setTextColor(30, 30, 30);
-        pdf.text(block.text, marginX, y);
-        y += 2.3;
-        pdf.setDrawColor(205, 205, 205);
-        pdf.setLineWidth(0.2);
-        pdf.line(marginX, y, pageWidth - marginX, y);
-        y += 4;
-        continue;
-      }
-
-      if (block.type === "paragraph" || block.type === "skills") {
-        pdf.setFont("helvetica", "normal");
-        pdf.setFontSize(bodySize);
-        pdf.setTextColor(55, 55, 55);
-        const wrapped = pdf.splitTextToSize(block.text, contentWidth) as string[];
-        pdf.text(wrapped, marginX, y, { lineHeightFactor: 1.25 });
-        y += wrapped.length * bodySize * 0.43 + 2.8;
-        continue;
-      }
-
-      pdf.setFont("helvetica", "bold");
-      pdf.setFontSize(bodySize + 0.6);
-      pdf.setTextColor(30, 30, 30);
-      pdf.text(block.title, marginX, y);
-      y += 4.8;
-
-      if (block.meta) {
-        pdf.setFont("helvetica", "normal");
-        pdf.setFontSize(Math.max(bodySize - 0.7, 8));
-        pdf.setTextColor(95, 95, 95);
-        pdf.text(block.meta, marginX, y);
-        y += 3.9;
-      }
-
-      if (block.body) {
-        pdf.setFont("helvetica", "normal");
-        pdf.setFontSize(bodySize);
-        pdf.setTextColor(55, 55, 55);
-        const wrappedBody = pdf.splitTextToSize(block.body, contentWidth) as string[];
-        pdf.text(wrappedBody, marginX, y, { lineHeightFactor: 1.25 });
-        y += wrappedBody.length * bodySize * 0.43 + 2.2;
-      }
-
-      if (block.link) {
-        pdf.setFont("helvetica", "normal");
-        pdf.setFontSize(Math.max(bodySize - 1.1, 7.8));
-        pdf.setTextColor(90, 90, 90);
-        pdf.text(block.link, marginX, y);
-        y += 3.8;
-      }
-
-      y += 1.8;
-    }
-
-    pdf.save(`${getResumeFileName()}.pdf`);
   };
 
   const exportAsDocx = async () => {
