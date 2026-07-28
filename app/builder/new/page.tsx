@@ -153,6 +153,7 @@ const createPdfFromJpeg = async (
   jpegBlob: Blob,
   imageWidth: number,
   imageHeight: number,
+  links: Array<{ url: string; left: number; top: number; width: number; height: number }> = [],
 ) => {
   const jpegBytes = new Uint8Array(await jpegBlob.arrayBuffer());
   const pageWidth = 595.28;
@@ -193,9 +194,13 @@ const createPdfFromJpeg = async (
   pushText("<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
 
   startObject(3);
-  pushText(
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`,
-  );
+  let pageObj = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R`;
+  if (links.length > 0) {
+    const annotIds = links.map((_, i) => `${6 + i} 0 R`).join(" ");
+    pageObj += ` /Annots [${annotIds}]`;
+  }
+  pageObj += " >>\nendobj\n";
+  pushText(pageObj);
 
   startObject(4);
   pushText(
@@ -212,14 +217,36 @@ const createPdfFromJpeg = async (
   pushBytes(contentBytes);
   pushText("endstream\nendobj\n");
 
+  // Generate Link Annotations
+  links.forEach((link, i) => {
+    startObject(6 + i);
+    const domWidth = imageWidth / 2;
+    const domHeight = imageHeight / 2;
+    const scaleX = pageWidth / domWidth;
+    const scaleY = pageHeight / domHeight;
+
+    const pdfLeft = link.left * scaleX;
+    const pdfTop = (domHeight - (link.top + link.height)) * scaleY;
+    const pdfRight = (link.left + link.width) * scaleX;
+    const pdfBottom = (domHeight - link.top) * scaleY;
+
+    // Escape parenthesis in URLs for PDF format compatibility
+    const safeUrl = link.url.replace(/[()]/g, "\\$&");
+
+    pushText(
+      `<< /Type /Annot /Subtype /Link /Rect [${pdfLeft.toFixed(2)} ${pdfTop.toFixed(2)} ${pdfRight.toFixed(2)} ${pdfBottom.toFixed(2)}] /Border [0 0 0] /A << /S /URI /URI (${safeUrl}) >> >>\nendobj\n`,
+    );
+  });
+
   const xrefOffset = byteLength;
-  pushText("xref\n0 6\n0000000000 65535 f \n");
-  for (let index = 1; index <= 5; index += 1) {
+  const totalObjects = 5 + links.length;
+  pushText(`xref\n0 ${totalObjects + 1}\n0000000000 65535 f \n`);
+  for (let index = 1; index <= totalObjects; index += 1) {
     pushText(`${String(offsets[index]).padStart(10, "0")} 00000 n \n`);
   }
 
   pushText(
-    `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`,
+    `trailer\n<< /Size ${totalObjects + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`,
   );
 
   return new Blob(chunks.map((chunk) => Uint8Array.from(chunk)), {
@@ -781,6 +808,21 @@ export default function NewResumePage() {
         },
       };
 
+      // Extract links coordinates relative to the preview element
+      const previewRect = previewEl.getBoundingClientRect();
+      const scaleX = exportWidth / previewRect.width;
+      const scaleY = exportHeight / previewRect.height;
+      const links = Array.from(previewEl.querySelectorAll("a")).map((aEl) => {
+        const rect = aEl.getBoundingClientRect();
+        return {
+          url: aEl.href,
+          left: (rect.left - previewRect.left) * scaleX,
+          top: (rect.top - previewRect.top) * scaleY,
+          width: rect.width * scaleX,
+          height: rect.height * scaleY,
+        };
+      });
+
       const jpegDataUrl = await toJpeg(previewEl, exportOptions);
       const response = await fetch(jpegDataUrl);
       if (!response.ok) {
@@ -792,6 +834,7 @@ export default function NewResumePage() {
         jpegBlob,
         exportWidth * 2,
         exportHeight * 2,
+        links,
       );
       downloadBlob(pdfBlob, `${getResumeFileName()}.pdf`);
     } catch (error) {
