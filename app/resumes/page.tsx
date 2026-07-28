@@ -14,6 +14,12 @@ import {
   Trash2,
 } from "lucide-react";
 
+/**
+ * ──────────────────────────────────────────────────────────────────────────────
+ * TYPE DEFINITIONS
+ * ──────────────────────────────────────────────────────────────────────────────
+ */
+
 type SavedResume = {
   id: string;
   title: string;
@@ -32,12 +38,20 @@ type ResumesResponse = {
   resumes?: SavedResume[];
 };
 
+/**
+ * ──────────────────────────────────────────────────────────────────────────────
+ * PAGE COMPONENT: Saved Resumes Dashboard
+ * ──────────────────────────────────────────────────────────────────────────────
+ */
 export default function ResumesPage() {
   const [resumes, setResumes] = useState<SavedResume[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  /**
+   * Fetches all saved resumes associated with the authenticated user account.
+   */
   const loadResumes = async () => {
     setIsLoading(true);
     setError("");
@@ -74,6 +88,9 @@ export default function ResumesPage() {
     }
   };
 
+  /**
+   * Requests deletion of a specific resume item after confirmation.
+   */
   const handleDeleteResume = async (resumeId: string) => {
     const shouldDelete = window.confirm(
       "Are you sure you want to delete this resume? This action cannot be undone.",
@@ -108,6 +125,7 @@ export default function ResumesPage() {
         return;
       }
 
+      // Optimistically update the UI by filtering out deleted resume
       setResumes((currentResumes) =>
         currentResumes.filter((resume) => resume.id !== resumeId),
       );
@@ -123,17 +141,20 @@ export default function ResumesPage() {
     }
   };
 
+  // Load user resumes on component mount
   useEffect(() => {
     void loadResumes();
   }, []);
 
   return (
     <main className="relative min-h-screen overflow-hidden bg-zinc-950 px-5 py-8 text-white">
+      {/* Decorative ambient background blur and float items */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
         <div className="absolute left-[-8rem] top-20 h-72 w-72 rounded-full bg-violet-500/[0.08] blur-[110px]" />
         <div className="absolute right-[-6rem] top-1/3 h-80 w-80 rounded-full bg-sky-500/[0.07] blur-[120px]" />
         <div className="absolute bottom-[-8rem] left-1/3 h-72 w-72 rounded-full bg-emerald-500/[0.05] blur-[120px]" />
 
+        {/* Floating preview cards decoration */}
         <div className="resume-float absolute left-[6%] top-[18%] hidden rotate-[-8deg] rounded-2xl border border-white/[0.08] bg-zinc-900/80 p-4 shadow-2xl shadow-black/30 lg:block">
           <div className="h-2 w-20 rounded-full bg-zinc-700" />
           <div className="mt-3 h-1.5 w-28 rounded-full bg-zinc-800" />
@@ -158,7 +179,9 @@ export default function ResumesPage() {
           <div className="mt-2 h-1.5 w-24 rounded-full bg-zinc-800" />
         </div>
       </div>
+      
       <div className="relative z-10 mx-auto max-w-6xl">
+        {/* Navigation header toolbar */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <Link
             href="/builder"
@@ -175,6 +198,8 @@ export default function ResumesPage() {
             Analyze Resume
           </Link>
         </div>
+
+        {/* Dashboard Title Section */}
         <div className="flex flex-col gap-5 border-b border-zinc-800 pb-7 sm:flex-row sm:items-end sm:justify-between animate-fade-in-up">
           <div>
             <p className="text-sm font-medium uppercase tracking-[0.22em] text-zinc-500">
@@ -209,6 +234,7 @@ export default function ResumesPage() {
           </div>
         </div>
 
+        {/* List content states (Loading / Error / Empty / Grid) */}
         {isLoading ? (
           <div className="flex min-h-[420px] items-center justify-center">
             <div className="flex items-center gap-3 text-sm text-zinc-400">
@@ -304,6 +330,7 @@ export default function ResumesPage() {
                   </p>
                 </div>
 
+                {/* Individual card actions */}
                 <div className="relative mt-5 border-t border-white/[0.07] pt-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
@@ -352,6 +379,8 @@ export default function ResumesPage() {
           </section>
         )}
       </div>
+      
+      {/* Dynamic float animation keyframes */}
       <style jsx>{`
         @keyframes resumeFloat {
           0%, 100% {
