@@ -1,1 +1,1 @@
-vercel deployed link https://resume-builder-ver1-0-qorb.vercel.app/
+vercel deployed link https://resme-builder-ver2.9-0-qorb.vercel.app/
