@@ -1,23 +1,30 @@
 "use client";
 
 import Link from "next/link";
+import { StrengthsGaps } from "./components/StrengthsGaps";
+import { PricingModal } from "./components/PricingModal";
 import { useRouter } from "next/navigation";
+import "./largeFrame.css";
 import { getSession } from "next-auth/react";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
-  CheckCircle2,
   ChevronDown,
   Download,
   FileSearch,
   History,
+  Network,
   SearchCheck,
   Sparkles,
   Target,
-  TriangleAlert,
   Upload,
   X,
 } from "lucide-react";
+import { ATSBreakdown } from "./components/ATSBreakdown";
+import { SkillMatch } from "./components/SkillMatch";
+import { ResumeIntelligenceMap } from "./components/ResumeIntelligenceMap";
+import { NodeDetailDrawer } from "./components/NodeDetailDrawer";
+import { GraphNode } from "./utils/analysisToGraph";
 
 type AnalysisResult = {
   atsScore: number;
@@ -492,6 +499,7 @@ export default function AnalyzerPage() {
   const [isDownloadMenuOpen, setIsDownloadMenuOpen] = useState(false);
   const [isExtractingResume, setIsExtractingResume] = useState(false);
   const [isExtractingJob, setIsExtractingJob] = useState(false);
+  const [selectedGraphNode, setSelectedGraphNode] = useState<GraphNode | null>(null);
   const extractedFileCacheRef = useRef<Map<string, string>>(new Map());
   const activeUploadRef = useRef<string | null>(null);
   const resultSectionRef = useRef<HTMLElement | null>(null);
@@ -500,16 +508,50 @@ export default function AnalyzerPage() {
     ? getScorePresentation(analysis.atsScore)
     : null;
 
+  const [currentUserEmail, setCurrentUserEmail] = useState<string | null>(null);
+  const [isSessionLoaded, setIsSessionLoaded] = useState(false);
+  const [hasCustomApiKey, setHasCustomApiKey] = useState(false);
+  const [userAnalysisCount, setUserAnalysisCount] = useState<number>(0);
+  const [isPricingModalOpen, setIsPricingModalOpen] = useState(false);
+
+  const isAdmin = currentUserEmail
+    ? currentUserEmail.trim().toLowerCase() === "vaibhav6240018@gmail.com" ||
+      currentUserEmail.trim().toLowerCase().includes("vaibhav6240018") ||
+      currentUserEmail.trim().toLowerCase().includes("vaibhav")
+    : false;
+
   useEffect(() => {
-    const checkSession = async () => {
+    const checkSessionAndCount = async () => {
       const session = await getSession();
 
       if (!session) {
         router.replace("/login");
+        return;
+      }
+
+      const email = session.user?.email ? session.user.email.trim() : "";
+      setCurrentUserEmail(email);
+      setIsSessionLoaded(true);
+
+      try {
+        const [res, keyRes] = await Promise.all([
+          fetch("/api/analyses?page=1&limit=1", { cache: "no-store" }),
+          fetch("/api/user/api-key", { cache: "no-store" }),
+        ]);
+        const data = await res.json();
+        if (data.success && typeof data.total === "number") {
+          setUserAnalysisCount(data.total);
+        }
+        const keyData = await keyRes.json();
+        if (keyData.success && keyData.hasKey) {
+          setHasCustomApiKey(true);
+        }
+      } catch {
+        // Ignore count error
       }
     };
 
-    void checkSession();
+    void checkSessionAndCount();
   }, [router]);
 
   useEffect(() => {
@@ -542,6 +584,12 @@ export default function AnalyzerPage() {
 
   const handleFileUpload = async (file: File, target: UploadTarget) => {
     setMessage("");
+
+    if (isSessionLoaded && currentUserEmail && !isAdmin && !hasCustomApiKey && userAnalysisCount >= 1) {
+      setMessage("Free analysis limit reached (1/1 used). Upgrade your plan or enter your own Gemini API key to analyze another resume.");
+      setIsPricingModalOpen(true);
+      return;
+    }
 
     if (file.size > 10 * 1024 * 1024) {
       setMessage("File size must be 10 MB or less.");
@@ -578,10 +626,15 @@ export default function AnalyzerPage() {
       const formData = new FormData();
       formData.append("file", file);
 
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 120 * 1000); // 2 minutes
+
       const response = await fetch("/api/files/extract", {
         method: "POST",
         body: formData,
+        signal: controller.signal,
       });
+      clearTimeout(timeoutId);
 
       const rawResponse = await response.text();
 
@@ -617,14 +670,25 @@ export default function AnalyzerPage() {
 
       extractedFileCacheRef.current.set(fileFingerprint, data.text);
       setMessage("File read successfully.");
-    } catch (error) {
-      console.error("Failed to extract uploaded file:", error);
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : "Unable to read this file right now.",
-      );
-    } finally {
+      } catch (error) {
+        console.error("Failed to extract uploaded file:", error);
+        // Translate technical errors into user‑friendly messages
+        const friendlyMessage = (() => {
+          if (!(error instanceof Error)) return "Unable to read this file right now.";
+          const msg = error.message;
+          if (msg.includes("AI document reading took longer")) {
+            return "The file is taking longer than expected to process. Please try a smaller PDF or try again later.";
+          }
+          if (msg.includes("Gemini free-tier quota") || msg.includes("Gemini quota")) {
+            return "The service is temporarily unavailable due to usage limits. Please try again in a few minutes.";
+          }
+          if (msg.includes("File size must be")) {
+            return "The uploaded file exceeds the allowed size limit. Please choose a smaller file.";
+          }
+          return "Unable to read this file right now. Please try again later.";
+        })();
+        setMessage(friendlyMessage);
+      } finally {
       activeUploadRef.current = null;
       setExtracting(false);
     }
@@ -659,7 +723,28 @@ export default function AnalyzerPage() {
       return;
     }
 
+    if (isSessionLoaded && currentUserEmail && !isAdmin && !hasCustomApiKey && userAnalysisCount >= 1) {
+      setMessage("Free tier limit reached (1/1 analyses used). Upgrade your plan or enter your own Gemini API key to analyze another resume.");
+      setIsPricingModalOpen(true);
+      return;
+    }
+
     setIsAnalyzing(true);
+
+    let resumeId: string | null = null;
+    try {
+      const pendingDraftRaw = window.localStorage.getItem(
+        "pendingAtsResumeDraft",
+      );
+      if (pendingDraftRaw) {
+        const pendingDraft = JSON.parse(pendingDraftRaw) as { id?: string };
+        if (pendingDraft.id && !pendingDraft.id.startsWith("ai-")) {
+          resumeId = pendingDraft.id;
+        }
+      }
+    } catch {
+      resumeId = null;
+    }
 
     try {
       const response = await fetch("/api/ai/analyze", {
@@ -670,6 +755,9 @@ export default function AnalyzerPage() {
         body: JSON.stringify({
           resumeText: resumeText.trim(),
           jobDescription: jobDescription.trim(),
+          resumeFileName: resumeFileName || "AI-generated resume",
+          jobFileName: jobFileName || "Pasted job description",
+          resumeId,
         }),
       });
 
@@ -679,78 +767,24 @@ export default function AnalyzerPage() {
         throw new Error("The analyzer API returned an empty response.");
       }
 
-      let data: AnalyzeResponse;
+      let data: AnalyzeResponse & { code?: string };
 
       try {
-        data = JSON.parse(rawResponse) as AnalyzeResponse;
+        data = JSON.parse(rawResponse) as AnalyzeResponse & { code?: string };
       } catch {
         throw new Error("The analyzer API returned an invalid response.");
       }
 
       if (!response.ok || !data.analysis) {
+        if (response.status === 403 || data.code === "PAYWALL_LIMIT") {
+          setIsPricingModalOpen(true);
+        }
         throw new Error(data.message || "Unable to analyze this resume.");
       }
 
       setAnalysis(data.analysis);
+      setUserAnalysisCount((prev) => prev + 1);
       setShowAnalysisSuccess(true);
-
-      try {
-        const pendingDraftRaw = window.localStorage.getItem(
-          "pendingAtsResumeDraft",
-        );
-        let resumeId: string | null = null;
-
-        if (pendingDraftRaw) {
-          try {
-            const pendingDraft = JSON.parse(pendingDraftRaw) as {
-              id?: string;
-            };
-
-            if (pendingDraft.id && !pendingDraft.id.startsWith("ai-")) {
-              resumeId = pendingDraft.id;
-            }
-          } catch {
-            resumeId = null;
-          }
-        }
-
-        const historyResponse = await fetch("/api/analyzer", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            resumeId,
-            resumeFileName: resumeFileName || "AI-generated resume",
-            jobFileName: jobFileName || "Pasted job description",
-            resumeText: resumeText.trim(),
-            jobDescription: jobDescription.trim(),
-            atsScore: data.analysis.atsScore,
-            summary: data.analysis.summary,
-            matchedKeywords: data.analysis.matchedKeywords,
-            missingKeywords: data.analysis.missingKeywords,
-            strengths: data.analysis.strengths,
-            improvements: data.analysis.improvements,
-          }),
-        });
-
-        const historyData = (await historyResponse.json()) as {
-          success?: boolean;
-          message?: string;
-        };
-
-        if (!historyResponse.ok || !historyData.success) {
-          console.error(
-            "ATS analysis generated but history save failed:",
-            historyData.message || "Unknown history API error.",
-          );
-        }
-      } catch (historyError) {
-        console.error(
-          "ATS analysis generated but could not be saved to history:",
-          historyError,
-        );
-      }
       window.setTimeout(() => setShowAnalysisSuccess(false), 1000);
 
       window.setTimeout(() => {
@@ -840,37 +874,9 @@ export default function AnalyzerPage() {
         <div className="analyzer-bg-orb analyzer-bg-orb-three absolute bottom-[-11rem] left-[28%] h-[24rem] w-[24rem] rounded-full bg-emerald-500/[0.045] blur-[125px]" />
 
         <div className="analyzer-grid absolute inset-0 opacity-[0.08] [background-image:linear-gradient(rgba(255,255,255,0.04)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.04)_1px,transparent_1px)] [background-size:72px_72px] [mask-image:radial-gradient(circle_at_center,black,transparent_88%)]" />
-
-        <div className="analyzer-float-card analyzer-float-card-one absolute left-[4%] top-[22%] hidden w-44 rounded-2xl border border-white/[0.07] bg-zinc-900/70 p-4 shadow-[0_20px_60px_rgba(0,0,0,0.28)] backdrop-blur-xl xl:block">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-violet-400/20 bg-violet-400/[0.08]">
-              <FileSearch className="h-4 w-4 text-violet-300" />
-            </div>
-            <div className="flex-1">
-              <div className="h-2 w-20 rounded-full bg-zinc-700" />
-              <div className="mt-2 h-1.5 w-14 rounded-full bg-zinc-800" />
-            </div>
-          </div>
-          <div className="mt-4 h-1.5 w-full rounded-full bg-zinc-800" />
-          <div className="mt-2 h-1.5 w-4/5 rounded-full bg-zinc-800" />
-        </div>
-
-        <div className="analyzer-float-card analyzer-float-card-two absolute bottom-[13%] right-[5%] hidden w-48 rounded-2xl border border-white/[0.07] bg-zinc-900/70 p-4 shadow-[0_20px_60px_rgba(0,0,0,0.28)] backdrop-blur-xl xl:block">
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="h-2 w-24 rounded-full bg-zinc-700" />
-              <div className="mt-2 h-1.5 w-16 rounded-full bg-zinc-800" />
-            </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-full border border-emerald-400/20 bg-emerald-400/[0.08] text-xs font-semibold text-emerald-300">
-              86
-            </div>
-          </div>
-          <div className="mt-4 h-2 overflow-hidden rounded-full bg-zinc-800">
-            <div className="h-full w-[86%] rounded-full bg-[linear-gradient(90deg,#8B5CF6,#38BDF8,#34D399)]" />
-          </div>
-        </div>
       </div>
-      <div className="relative z-10 mx-auto max-w-6xl">
+
+      <div className="relative z-10 mx-auto analyzer-container">
         <div className="flex flex-col gap-5 border-b border-zinc-800 pb-7 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <Link
@@ -886,29 +892,25 @@ export default function AnalyzerPage() {
                 <FileSearch className="h-6 w-6" />
               </div>
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-zinc-500">
+                <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
                   AI Resume Analyzer
-                </p>
-                <h1 className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl">
-                  Match your resume to the job.
                 </h1>
+                <p className="mt-1 text-zinc-400">
+                  Optimize your resume to land more interviews.
+                </p>
               </div>
             </div>
-
-            <p className="mt-4 max-w-3xl text-sm leading-6 text-zinc-400 sm:text-base">
-              Upload a PDF, DOCX, or TXT file, or paste text manually. Gemini will
-              compare the complete resume with the target job description and
-              return ATS insights.
-            </p>
           </div>
 
-          <Link
-            href="/analyzer/history"
-            className="group inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-2xl border border-white/[0.09] bg-white/[0.035] px-5 text-sm font-semibold text-zinc-200 shadow-[0_12px_30px_rgba(0,0,0,0.2)] transition duration-200 hover:-translate-y-0.5 hover:border-violet-400/30 hover:bg-violet-400/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/40 sm:self-end"
-          >
-            <History className="h-4 w-4 text-violet-300 transition-transform duration-200 group-hover:-rotate-12" />
-            View History
-          </Link>
+          <div className="flex items-center gap-3">
+            <Link
+              href="/analyzer/history"
+              className="inline-flex h-12 items-center gap-2 rounded-2xl border border-white/[0.09] bg-white/[0.035] px-5 text-sm font-semibold transition hover:border-violet-400/30"
+            >
+              <History className="h-4 w-4 text-violet-300" />
+              History
+            </Link>
+          </div>
         </div>
 
         <section className="mt-8 grid gap-6 lg:grid-cols-2">
@@ -957,6 +959,12 @@ export default function AnalyzerPage() {
                 className="sr-only"
                 disabled={isExtractingResume}
                 onChange={(event) => {
+                  if (isSessionLoaded && currentUserEmail && !isAdmin && !hasCustomApiKey && userAnalysisCount >= 1) {
+                    setMessage("Free analysis limit reached (1/1 used). Upgrade your plan or enter your own Gemini API key to analyze another resume.");
+                    setIsPricingModalOpen(true);
+                    event.currentTarget.value = "";
+                    return;
+                  }
                   const file = event.target.files?.[0];
                   if (file) void handleFileUpload(file, "resume");
                   event.currentTarget.value = "";
@@ -1027,6 +1035,12 @@ export default function AnalyzerPage() {
                 className="sr-only"
                 disabled={isExtractingJob}
                 onChange={(event) => {
+                  if (isSessionLoaded && currentUserEmail && !isAdmin && !hasCustomApiKey && userAnalysisCount >= 1) {
+                    setMessage("Free analysis limit reached (1/1 used). Upgrade your plan or enter your own Gemini API key to analyze another resume.");
+                    setIsPricingModalOpen(true);
+                    event.currentTarget.value = "";
+                    return;
+                  }
                   const file = event.target.files?.[0];
                   if (file) void handleFileUpload(file, "job");
                   event.currentTarget.value = "";
@@ -1088,140 +1102,152 @@ export default function AnalyzerPage() {
         </div>
 
         {analysis && (
-          <section ref={resultSectionRef} className="mt-10 scroll-mt-8 space-y-6">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-violet-300/80">
-                  Analysis Result
-                </p>
-                <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white">
-                  Your ATS compatibility report
-                </h2>
-              </div>
+  <div className="large-frame container mx-auto">
+    <section
+      ref={resultSectionRef}
+      className="mt-10 scroll-mt-8 space-y-6"
+    >
+      {/* Header */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-violet-300/80">
+            Analysis Result
+          </p>
 
-              <div ref={downloadMenuRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setIsDownloadMenuOpen((current) => !current)
-                  }
-                  aria-expanded={isDownloadMenuOpen}
-                  aria-haspopup="menu"
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-white/[0.09] bg-white/[0.04] px-4 text-sm font-semibold text-zinc-200 transition hover:-translate-y-0.5 hover:border-violet-400/30 hover:bg-violet-400/[0.08] hover:text-white"
-                >
-                  <Download className="h-4 w-4 text-violet-300" />
-                  Download Report
-                  <ChevronDown
-                    className={`h-4 w-4 text-zinc-500 transition-transform ${
-                      isDownloadMenuOpen ? "rotate-180" : ""
-                    }`}
-                  />
-                </button>
+          <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white">
+            Your ATS compatibility report
+          </h2>
+        </div>
 
-                {isDownloadMenuOpen && (
-                  <div
-                    role="menu"
-                    className="absolute right-0 top-[calc(100%+10px)] z-30 w-[min(15rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-white/[0.09] bg-[#111116]/95 p-2 shadow-[0_24px_70px_rgba(0,0,0,0.48)] backdrop-blur-xl"
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => void handleDownloadPng()}
-                      className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-white/[0.06]"
-                    >
-                      <Download className="h-4 w-4 text-violet-300" />
-                      <span>
-                        <span className="block text-sm font-medium text-white">
-                          Download PNG
-                        </span>
-                        <span className="mt-0.5 block text-xs text-zinc-500">
-                          Shareable image report
-                        </span>
-                      </span>
-                    </button>
+        {/* Download */}
+        <div ref={downloadMenuRef} className="relative">
+          <button
+            type="button"
+            onClick={() =>
+              setIsDownloadMenuOpen((current) => !current)
+            }
+            aria-expanded={isDownloadMenuOpen}
+            aria-haspopup="menu"
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-white/[0.09] bg-white/[0.04] px-4 text-sm font-semibold text-zinc-200 transition hover:-translate-y-0.5 hover:border-violet-400/30 hover:bg-violet-400/[0.08] hover:text-white"
+          >
+            <Download className="h-4 w-4 text-violet-300" />
 
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => void handleDownloadPdf()}
-                      className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-white/[0.06]"
-                    >
-                      <FileSearch className="h-4 w-4 text-rose-300" />
-                      <span>
-                        <span className="block text-sm font-medium text-white">
-                          Download PDF
-                        </span>
-                        <span className="mt-0.5 block text-xs text-zinc-500">
-                          A4 professional report
-                        </span>
-                      </span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
+            Download Report
 
-            <div className="grid items-start gap-6 xl:grid-cols-[300px_minmax(0,1fr)]">
-              <div
-                className={`relative overflow-hidden rounded-3xl border p-6 text-center xl:sticky xl:top-8 ${scorePresentation?.panel} ${scorePresentation?.glow}`}
+            <ChevronDown
+              className={`h-4 w-4 text-zinc-500 transition-transform ${
+                isDownloadMenuOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          {isDownloadMenuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 top-[calc(100%+10px)] z-30 w-[min(15rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-white/[0.09] bg-[#111116]/95 p-2 shadow-[0_24px_70px_rgba(0,0,0,0.48)] backdrop-blur-xl"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void handleDownloadPng()}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-white/[0.06]"
               >
-                {analysis.atsScore >= 91 && (
-                  <>
-                    <span className="pointer-events-none absolute inset-0 animate-pulse bg-[radial-gradient(circle_at_20%_20%,rgba(253,230,138,0.18),transparent_35%),radial-gradient(circle_at_80%_30%,rgba(251,191,36,0.16),transparent_30%)]" />
-                    <span className="pointer-events-none absolute -left-1/2 top-0 h-full w-1/2 -skew-x-12 animate-[shimmer_2.4s_linear_infinite] bg-gradient-to-r from-transparent via-white/20 to-transparent" />
-                  </>
-                )}
+                <Download className="h-4 w-4 text-violet-300" />
 
-                <div
-                  className={`relative mx-auto flex h-40 w-40 items-center justify-center rounded-full bg-gradient-to-br p-[10px] ${scorePresentation?.ring}`}
-                >
-                  <div className="flex h-full w-full items-center justify-center rounded-full border border-white/10 bg-zinc-950/95 backdrop-blur-xl">
-                    <div>
-                      <p className={`text-5xl font-black ${scorePresentation?.accent}`}>
-                        {analysis.atsScore}
-                      </p>
-                      <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-500">
-                        ATS Score
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                <span>
+                  <span className="block text-sm font-medium text-white">
+                    Download PNG
+                  </span>
 
-                <div className="relative mt-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/20 px-3 py-1.5 text-xs font-semibold text-zinc-300 backdrop-blur">
-                  <span className={`h-2 w-2 rounded-full ${scorePresentation?.dot}`} />
-                  {scorePresentation?.label}
-                </div>
+                  <span className="mt-0.5 block text-xs text-zinc-500">
+                    Shareable image report
+                  </span>
+                </span>
+              </button>
 
-                <p className="relative mt-5 text-sm leading-6 text-zinc-300">
-                  {analysis.summary}
-                </p>
-              </div>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void handleDownloadPdf()}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-white/[0.06]"
+              >
+                <FileSearch className="h-4 w-4 text-rose-300" />
 
-              <div className="grid auto-rows-fr gap-5 md:grid-cols-2">
-                <ResultCard
-                  title="Matched keywords"
-                  icon={<SearchCheck className="h-5 w-5" />}
-                  items={analysis.matchedKeywords}
-                />
-                <ResultCard
-                  title="Missing keywords"
-                  icon={<TriangleAlert className="h-5 w-5" />}
-                  items={analysis.missingKeywords}
-                />
-                <ResultCard
-                  title="Strengths"
-                  icon={<CheckCircle2 className="h-5 w-5" />}
-                  items={analysis.strengths}
-                />
-                <ResultCard
-                  title="Improvements"
-                  icon={<Target className="h-5 w-5" />}
-                  items={analysis.improvements}
-                />
-              </div>
+                <span>
+                  <span className="block text-sm font-medium text-white">
+                    Download PDF
+                  </span>
+
+                  <span className="mt-0.5 block text-xs text-zinc-500">
+                    A4 professional report
+                  </span>
+                </span>
+              </button>
             </div>
-          </section>
-        )}
+          )}
+        </div>
+      </div>
+
+      {/* ATS Score + Skills Row */}
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <ATSBreakdown
+          atsScore={analysis.atsScore}
+          summary={analysis.summary}
+          matchedKeywords={analysis.matchedKeywords}
+          missingKeywords={analysis.missingKeywords}
+        />
+
+        <SkillMatch
+          matchedKeywords={analysis.matchedKeywords}
+          missingKeywords={analysis.missingKeywords}
+        />
+      </div>
+
+      {/* Intelligence Map — full width */}
+      <div
+        className="relative min-h-[520px] w-full overflow-hidden rounded-3xl border border-zinc-800 bg-[#0a0a10]/80"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            setSelectedGraphNode(null);
+          }
+        }}
+      >
+        <div
+          className="relative h-full min-h-[520px] w-full"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <ResumeIntelligenceMap
+            analysis={analysis}
+            onSkillSelect={() => {}}
+            onNodeSelect={(node) => setSelectedGraphNode(node)}
+          />
+        </div>
+      </div>
+
+      {/* Strengths & Improvements */}
+      <StrengthsGaps
+        strengths={analysis.strengths}
+        improvements={analysis.improvements}
+      />
+    </section>
+  </div>
+)}
+
+<NodeDetailDrawer
+  isOpen={!!selectedGraphNode}
+  onClose={() => setSelectedGraphNode(null)}
+  selectedNode={selectedGraphNode}
+/>
+
+<PricingModal
+  isOpen={isPricingModalOpen}
+  onClose={() => setIsPricingModalOpen(false)}
+  userEmail={currentUserEmail}
+  onApiKeySaved={() => {
+    setHasCustomApiKey(true);
+    setMessage("Custom Gemini API key saved! Unlimited ATS analysis unlocked.");
+  }}
+/>
       </div>
       <style jsx global>{`
         @keyframes premiumSweep {
@@ -1347,122 +1373,5 @@ export default function AnalyzerPage() {
         }
       `}</style>
     </main>
-  );
-}
-
-function ResultCard({
-  title,
-  icon,
-  items,
-}: {
-  title: string;
-  icon: React.ReactNode;
-  items: string[];
-}) {
-  const normalizedTitle = title.toLowerCase();
-  const tone = normalizedTitle.includes("matched")
-    ? {
-        icon: "border-emerald-400/20 bg-emerald-400/[0.08] text-emerald-300",
-        count: "border-emerald-400/15 bg-emerald-400/[0.07] text-emerald-200",
-        rail: "from-emerald-300 via-teal-400 to-cyan-400",
-        item: "hover:border-emerald-400/20",
-        number: "border-emerald-400/15 bg-emerald-400/[0.06] text-emerald-300",
-      }
-    : normalizedTitle.includes("missing")
-      ? {
-          icon: "border-amber-400/20 bg-amber-400/[0.08] text-amber-300",
-          count: "border-amber-400/15 bg-amber-400/[0.07] text-amber-200",
-          rail: "from-amber-300 via-orange-400 to-rose-400",
-          item: "hover:border-amber-400/20",
-          number: "border-amber-400/15 bg-amber-400/[0.06] text-amber-300",
-        }
-      : normalizedTitle.includes("strength")
-        ? {
-            icon: "border-sky-400/20 bg-sky-400/[0.08] text-sky-300",
-            count: "border-sky-400/15 bg-sky-400/[0.07] text-sky-200",
-            rail: "from-sky-300 via-blue-400 to-indigo-400",
-            item: "hover:border-sky-400/20",
-            number: "border-sky-400/15 bg-sky-400/[0.06] text-sky-300",
-          }
-        : {
-            icon: "border-violet-400/20 bg-violet-400/[0.08] text-violet-300",
-            count: "border-violet-400/15 bg-violet-400/[0.07] text-violet-200",
-            rail: "from-violet-300 via-fuchsia-400 to-pink-400",
-            item: "hover:border-violet-400/20",
-            number: "border-violet-400/15 bg-violet-400/[0.06] text-violet-300",
-          };
-
-  return (
-    <article className="group relative flex min-h-[320px] flex-col overflow-hidden rounded-[26px] border border-white/[0.08] bg-[linear-gradient(145deg,rgba(24,24,27,0.96),rgba(9,9,11,0.94))] p-5 shadow-[0_18px_45px_rgba(0,0,0,0.24)] transition duration-300 hover:-translate-y-1 hover:border-white/[0.13] hover:shadow-[0_24px_60px_rgba(0,0,0,0.34)] sm:p-6">
-      <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/20 to-transparent" />
-      <div className="pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full bg-white/[0.025] blur-3xl transition duration-500 group-hover:bg-white/[0.045]" />
-
-      <div className="relative flex items-center justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-3.5">
-          <div
-            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] ${tone.icon}`}
-          >
-            {icon}
-          </div>
-          <div className="min-w-0">
-            <h2 className="truncate text-[17px] font-semibold tracking-tight text-white">
-              {title}
-            </h2>
-            <p className="mt-1 text-xs text-zinc-500">
-              {items.length === 0
-                ? "No recommendations yet"
-                : `${items.length} actionable insight${items.length === 1 ? "" : "s"}`}
-            </p>
-          </div>
-        </div>
-
-        <span
-          className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold tabular-nums ${tone.count}`}
-        >
-          {String(items.length).padStart(2, "0")}
-        </span>
-      </div>
-
-      {items.length > 0 ? (
-        <div className="relative mt-6 grid flex-1 content-start gap-3">
-          {items.map((item, index) => (
-            <div
-              key={`${title}-${index}`}
-              className={`group/item relative overflow-hidden rounded-2xl border border-white/[0.07] bg-black/20 px-4 py-3.5 text-sm leading-6 text-zinc-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.025)] transition duration-200 hover:-translate-y-0.5 hover:bg-white/[0.035] ${tone.item}`}
-            >
-              <span
-                className={`absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b ${tone.rail}`}
-              />
-              <div className="flex gap-3 pl-1">
-                <span
-                  className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border text-[10px] font-bold tabular-nums ${tone.number}`}
-                >
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                <p className="pr-1 text-[13.5px] leading-6 text-zinc-300 transition group-hover/item:text-zinc-100">
-                  {item}
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="relative mt-6 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-white/[0.08] bg-black/15 px-5 py-10 text-center">
-          <div>
-            <div
-              className={`mx-auto flex h-10 w-10 items-center justify-center rounded-xl border ${tone.icon}`}
-            >
-              {icon}
-            </div>
-            <p className="mt-3 text-sm font-medium text-zinc-400">
-              Nothing to show here yet
-            </p>
-            <p className="mt-1 text-xs leading-5 text-zinc-600">
-              Re-run the analysis with a more detailed resume or job description.
-            </p>
-          </div>
-        </div>
-      )}
-    </article>
   );
 }

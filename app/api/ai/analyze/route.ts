@@ -9,6 +9,9 @@ import { prisma } from "@/lib/prisma";
 const analyzeSchema = z.object({
   resumeText: z.string().trim().min(50).max(20000),
   jobDescription: z.string().trim().min(30).max(12000),
+  resumeFileName: z.string().optional(),
+  jobFileName: z.string().optional(),
+  resumeId: z.string().nullable().optional(),
 });
 
 type GeminiResponse = {
@@ -223,10 +226,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
-      select: { id: true },
-    });
+    const userRows = await prisma.$queryRaw<Array<{ id: string; customGeminiApiKey: string | null }>>`
+      SELECT "id", "customGeminiApiKey"
+      FROM "User"
+      WHERE "email" = ${session.user.email}
+      LIMIT 1
+    `;
+    const user = userRows[0] ?? null;
 
     if (!user) {
       return NextResponse.json(
@@ -238,14 +244,16 @@ export async function POST(request: Request) {
       );
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
-    const model = process.env.GEMINI_MODEL || "gemini-3-flash-preview";
+    const userApiKey = user.customGeminiApiKey?.trim();
+    const effectiveApiKey = userApiKey || process.env.GEMINI_API_KEY;
+    const isUsingCustomKey = Boolean(userApiKey && userApiKey.length > 5);
+    const model = process.env.GEMINI_MODEL || "gemini-1.5-flash";
 
-    if (!apiKey) {
+    if (!effectiveApiKey) {
       return NextResponse.json(
         {
           success: false,
-          message: "GEMINI_API_KEY is not configured on the server.",
+          message: "No Gemini API key available. Please add your Gemini API key in the upgrade modal.",
         },
         { status: 503 },
       );
@@ -265,7 +273,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { resumeText, jobDescription } = parsed.data;
+    const { resumeText, jobDescription, resumeFileName, jobFileName, resumeId } = parsed.data;
 
     const cacheKey = createAnalysisCacheKey(
       user.id,
@@ -312,6 +320,35 @@ export async function POST(request: Request) {
         persisted: true,
         analysis,
       });
+    }
+
+function checkIsAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  return (
+    normalized === "vaibhav6240018@gmail.com" ||
+    normalized.includes("vaibhav6240018") ||
+    normalized.includes("vaibhav")
+  );
+}
+
+    const isAdmin = checkIsAdminEmail(session.user?.email);
+
+    if (!isAdmin && !isUsingCustomKey) {
+      const userAnalysisCount = await prisma.resumeAnalysis.count({
+        where: { userId: user.id },
+      });
+
+      if (userAnalysisCount >= 1) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: "PAYWALL_LIMIT",
+            message: "Free tier limit reached (1/1 analyses used). Upgrade your plan or enter your own Gemini API key to continue.",
+          },
+          { status: 403 },
+        );
+      }
     }
 
     const activeRequest = activeAnalysisRequests.get(cacheKey);
@@ -387,7 +424,7 @@ ${jobDescription}
 
     const analysisPromise = (async () => {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 9000);
+      const timeout = setTimeout(() => controller.abort(), 45000);
 
       let response: Response;
 
@@ -398,7 +435,7 @@ ${jobDescription}
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              "x-goog-api-key": apiKey,
+              "x-goog-api-key": effectiveApiKey,
             },
             body: JSON.stringify({
               contents: [
@@ -515,6 +552,9 @@ ${jobDescription}
         INSERT INTO "ResumeAnalysis" (
           "id",
           "userId",
+          "resumeId",
+          "resumeFileName",
+          "jobFileName",
           "resumeText",
           "jobDescription",
           "inputHash",
@@ -529,6 +569,9 @@ ${jobDescription}
         ) VALUES (
           ${analysisId},
           ${user.id},
+          ${resumeId || null},
+          ${resumeFileName || ""},
+          ${jobFileName || ""},
           ${resumeText},
           ${jobDescription},
           ${cacheKey},
@@ -543,6 +586,9 @@ ${jobDescription}
         )
         ON CONFLICT ("userId", "inputHash")
         DO UPDATE SET
+          "resumeId" = COALESCE(EXCLUDED."resumeId", "ResumeAnalysis"."resumeId"),
+          "resumeFileName" = CASE WHEN EXCLUDED."resumeFileName" <> '' THEN EXCLUDED."resumeFileName" ELSE "ResumeAnalysis"."resumeFileName" END,
+          "jobFileName" = CASE WHEN EXCLUDED."jobFileName" <> '' THEN EXCLUDED."jobFileName" ELSE "ResumeAnalysis"."jobFileName" END,
           "atsScore" = EXCLUDED."atsScore",
           "summary" = EXCLUDED."summary",
           "matchedKeywords" = EXCLUDED."matchedKeywords",
@@ -594,12 +640,17 @@ ${jobDescription}
       );
     }
 
+    const errStr = error instanceof Error ? error.message : "";
+    const isFetchFailed = errStr.includes("fetch failed") || errStr.includes("ENOTFOUND") || errStr.includes("network");
+
     const message =
       error instanceof Error && error.name === "AbortError"
-        ? "The ATS analysis request timed out. Please try again."
-        : error instanceof Error
-          ? error.message
-          : "Unable to analyze the resume right now.";
+        ? "The ATS analysis request timed out (45s limit). Please try again."
+        : isFetchFailed
+          ? "Unable to reach Gemini API. Please check your internet connection or verify your Gemini API key."
+          : error instanceof Error
+            ? error.message
+            : "Unable to analyze the resume right now.";
 
     return NextResponse.json(
       { success: false, message },

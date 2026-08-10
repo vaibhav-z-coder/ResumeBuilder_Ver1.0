@@ -1,0 +1,8 @@
+.info-card {
+  @apply rounded-3xl border border-zinc-800 bg-zinc-900/70 p-5 backdrop-blur-xl;
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+.info-card:hover {
+  transform: scale(1.03);
+  box-shadow: 0 8px 30px rgba(255,255,255,0.1);
+}

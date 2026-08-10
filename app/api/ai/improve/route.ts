@@ -73,7 +73,7 @@ export async function POST(request: Request) {
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
-    const model = process.env.GEMINI_MODEL || "gemini-3-flash-preview";
+    const model = process.env.GEMINI_MODEL || "gemini-1.5-flash";
 
     if (!apiKey) {
       return NextResponse.json(

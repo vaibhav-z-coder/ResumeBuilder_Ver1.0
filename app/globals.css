@@ -1,4 +1,22 @@
 @import "tailwindcss";
+:root {
+  --analyzer-bg: #0B0B0D;
+  --analyzer-surface: #111114;
+  --analyzer-text: #ffffff;
+  --analyzer-muted: #71717A;
+  --analyzer-violet: #8B5CF6;
+  --analyzer-cyan: #38BDF8;
+  --analyzer-emerald: #10B981;
+  --analyzer-warning: #FBBF24;
+  --analyzer-danger: #F87171;
+  --analyzer-border: rgba(63,63,70,0.5);
+}
+
+.analyzer-container {
+  width: 92vw;
+  max-width: 1440px;
+  margin: 0 auto;
+}
 
 * {
   box-sizing: border-box;

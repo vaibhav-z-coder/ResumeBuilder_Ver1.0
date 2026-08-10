@@ -86,18 +86,19 @@ model Session {
 }
 
 model User {
-  id             String           @id @default(cuid())
-  name           String
-  email          String           @unique
-  emailVerified  DateTime?
-  image          String?
-  password       String?
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
-  Account        Account[]
-  Resume         Resume[]
-  ResumeAnalysis ResumeAnalysis[]
-  Session        Session[]
+  id                 String           @id @default(cuid())
+  name               String
+  email              String           @unique
+  emailVerified      DateTime?
+  image              String?
+  password           String?
+  customGeminiApiKey String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  Account            Account[]
+  Resume             Resume[]
+  ResumeAnalysis     ResumeAnalysis[]
+  Session            Session[]
 }
 
 model VerificationToken {

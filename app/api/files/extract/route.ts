@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/auth";
+import { prisma } from "@/lib/prisma";
 import pdfParse from "pdf-parse";
 import * as mammoth from "mammoth";
 
@@ -6,7 +9,7 @@ export const runtime = "nodejs";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const MIN_EXTRACTED_TEXT_LENGTH = 50;
-const VISION_TIMEOUT_MS = 9_000;
+const VISION_TIMEOUT_MS = 60_000; // 60 seconds timeout for Gemini Vision fallback
 
 const ALLOWED_EXTENSIONS = new Set(["pdf", "docx", "txt"]);
 
@@ -90,12 +93,12 @@ function getRetryAfterSeconds(response: Response, rawResponse: string) {
   return 0;
 }
 
-async function extractPdfTextWithGeminiVision(buffer: Buffer) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  const model = process.env.GEMINI_MODEL || "gemini-3-flash-preview";
+async function extractPdfTextWithGeminiVision(buffer: Buffer, overrideApiKey?: string) {
+  const apiKey = overrideApiKey?.trim() || process.env.GEMINI_API_KEY;
+  const model = process.env.GEMINI_MODEL || "gemini-1.5-flash";
 
   if (!apiKey) {
-    throw new Error("GEMINI_API_KEY is missing from the environment.");
+    throw new Error("No Gemini API key is available for AI document reading.");
   }
 
   const pdfData = buffer.toString("base64");
@@ -236,6 +239,22 @@ export async function POST(request: Request) {
     const arrayBuffer = await uploadedFile.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
+    const session = await getServerSession(authOptions);
+    let customApiKey: string | undefined;
+
+    if (session?.user?.email) {
+      const rows = await prisma.$queryRaw<Array<{ customGeminiApiKey: string | null }>>`
+        SELECT "customGeminiApiKey"
+        FROM "User"
+        WHERE "email" = ${session.user.email}
+        LIMIT 1
+      `;
+      const userKey = rows[0]?.customGeminiApiKey?.trim();
+      if (userKey) {
+        customApiKey = userKey;
+      }
+    }
+
     let extractedText = "";
     let extractionMethod: "standard" | "vision" = "standard";
 
@@ -256,9 +275,9 @@ export async function POST(request: Request) {
       } else {
         extractionMethod = "vision";
         extractedText = await withTimeout(
-          extractPdfTextWithGeminiVision(buffer),
+          extractPdfTextWithGeminiVision(buffer, customApiKey),
           VISION_TIMEOUT_MS,
-          "AI document reading took longer than 30 seconds. Try again or upload a smaller PDF.",
+          `AI document reading took longer than expected. Try again or upload a smaller PDF.`,
         );
       }
     } else if (extension === "docx") {

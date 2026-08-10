@@ -25,9 +25,13 @@ const cleanStringArray = (value: unknown) =>
         .filter(Boolean)
     : [];
 
-const createInputHash = (resumeText: string, jobDescription: string) =>
+const createInputHash = (userId: string, resumeText: string, jobDescription: string) =>
   createHash("sha256")
-    .update(`${resumeText.trim()}\n---JOB---\n${jobDescription.trim()}`)
+    .update(userId)
+    .update("\u0000")
+    .update(resumeText)
+    .update("\u0000")
+    .update(jobDescription)
     .digest("hex");
 
 export async function GET() {
@@ -109,7 +113,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const inputHash = createInputHash(resumeText, jobDescription);
+    const inputHash = createInputHash(user.id, resumeText, jobDescription);
     const now = new Date();
 
     const analysis = await prisma.resumeAnalysis.upsert({
