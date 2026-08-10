@@ -242,17 +242,28 @@ export async function POST(request: Request) {
     const session = await getServerSession(authOptions);
     let customApiKey: string | undefined;
 
-    if (session?.user?.email) {
-      const rows = await prisma.$queryRaw<Array<{ customGeminiApiKey: string | null }>>`
-        SELECT "customGeminiApiKey"
-        FROM "User"
-        WHERE "email" = ${session.user.email}
-        LIMIT 1
-      `;
-      const userKey = rows[0]?.customGeminiApiKey?.trim();
-      if (userKey) {
-        customApiKey = userKey;
+    if (session?.user) {
+      const userId = (session.user as { id?: string })?.id;
+      const sessionEmail = session.user?.email;
+
+      let rows: Array<{ customGeminiApiKey: string | null }> = [];
+      if (sessionEmail) {
+        rows = await prisma.$queryRaw<Array<{ customGeminiApiKey: string | null }>>`
+          SELECT "customGeminiApiKey"
+          FROM "User"
+          WHERE LOWER("email") = LOWER(${sessionEmail})
+          LIMIT 1
+        `;
+      } else if (userId) {
+        rows = await prisma.$queryRaw<Array<{ customGeminiApiKey: string | null }>>`
+          SELECT "customGeminiApiKey"
+          FROM "User"
+          WHERE "id" = ${userId}
+          LIMIT 1
+        `;
       }
+
+      customApiKey = rows[0]?.customGeminiApiKey?.trim();
     }
 
     let extractedText = "";

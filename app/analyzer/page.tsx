@@ -511,14 +511,15 @@ export default function AnalyzerPage() {
   const [currentUserEmail, setCurrentUserEmail] = useState<string | null>(null);
   const [isSessionLoaded, setIsSessionLoaded] = useState(false);
   const [hasCustomApiKey, setHasCustomApiKey] = useState(false);
+  const [isAdminServerConfirmed, setIsAdminServerConfirmed] = useState(false);
   const [userAnalysisCount, setUserAnalysisCount] = useState<number>(0);
   const [isPricingModalOpen, setIsPricingModalOpen] = useState(false);
 
-  const isAdmin = currentUserEmail
-    ? currentUserEmail.trim().toLowerCase() === "vaibhav6240018@gmail.com" ||
-      currentUserEmail.trim().toLowerCase().includes("vaibhav6240018") ||
-      currentUserEmail.trim().toLowerCase().includes("vaibhav")
-    : false;
+  const isAdmin =
+    isAdminServerConfirmed ||
+    (currentUserEmail
+      ? currentUserEmail.trim().toLowerCase().includes("vaibhav6240018")
+      : false);
 
   useEffect(() => {
     const checkSessionAndCount = async () => {
@@ -531,6 +532,9 @@ export default function AnalyzerPage() {
 
       const email = session.user?.email ? session.user.email.trim() : "";
       setCurrentUserEmail(email);
+      if (email && email.toLowerCase().includes("vaibhav6240018")) {
+        setIsAdminServerConfirmed(true);
+      }
       setIsSessionLoaded(true);
 
       try {
@@ -543,8 +547,9 @@ export default function AnalyzerPage() {
           setUserAnalysisCount(data.total);
         }
         const keyData = await keyRes.json();
-        if (keyData.success && keyData.hasKey) {
-          setHasCustomApiKey(true);
+        if (keyData.success) {
+          if (keyData.hasKey) setHasCustomApiKey(true);
+          if (keyData.isAdmin) setIsAdminServerConfirmed(true);
         }
       } catch {
         // Ignore count error
@@ -585,7 +590,7 @@ export default function AnalyzerPage() {
   const handleFileUpload = async (file: File, target: UploadTarget) => {
     setMessage("");
 
-    if (isSessionLoaded && currentUserEmail && !isAdmin && !hasCustomApiKey && userAnalysisCount >= 1) {
+    if (isSessionLoaded && !isAdmin && !hasCustomApiKey && userAnalysisCount >= 1) {
       setMessage("Free analysis limit reached (1/1 used). Upgrade your plan or enter your own Gemini API key to analyze another resume.");
       setIsPricingModalOpen(true);
       return;
@@ -723,7 +728,7 @@ export default function AnalyzerPage() {
       return;
     }
 
-    if (isSessionLoaded && currentUserEmail && !isAdmin && !hasCustomApiKey && userAnalysisCount >= 1) {
+    if (isSessionLoaded && !isAdmin && !hasCustomApiKey && userAnalysisCount >= 1) {
       setMessage("Free tier limit reached (1/1 analyses used). Upgrade your plan or enter your own Gemini API key to analyze another resume.");
       setIsPricingModalOpen(true);
       return;
@@ -776,7 +781,7 @@ export default function AnalyzerPage() {
       }
 
       if (!response.ok || !data.analysis) {
-        if (response.status === 403 || data.code === "PAYWALL_LIMIT") {
+        if (!isAdmin && !hasCustomApiKey && (response.status === 403 || data.code === "PAYWALL_LIMIT")) {
           setIsPricingModalOpen(true);
         }
         throw new Error(data.message || "Unable to analyze this resume.");
@@ -959,7 +964,7 @@ export default function AnalyzerPage() {
                 className="sr-only"
                 disabled={isExtractingResume}
                 onChange={(event) => {
-                  if (isSessionLoaded && currentUserEmail && !isAdmin && !hasCustomApiKey && userAnalysisCount >= 1) {
+                  if (isSessionLoaded && !isAdmin && !hasCustomApiKey && userAnalysisCount >= 1) {
                     setMessage("Free analysis limit reached (1/1 used). Upgrade your plan or enter your own Gemini API key to analyze another resume.");
                     setIsPricingModalOpen(true);
                     event.currentTarget.value = "";
@@ -1035,7 +1040,7 @@ export default function AnalyzerPage() {
                 className="sr-only"
                 disabled={isExtractingJob}
                 onChange={(event) => {
-                  if (isSessionLoaded && currentUserEmail && !isAdmin && !hasCustomApiKey && userAnalysisCount >= 1) {
+                  if (isSessionLoaded && !isAdmin && !hasCustomApiKey && userAnalysisCount >= 1) {
                     setMessage("Free analysis limit reached (1/1 used). Upgrade your plan or enter your own Gemini API key to analyze another resume.");
                     setIsPricingModalOpen(true);
                     event.currentTarget.value = "";

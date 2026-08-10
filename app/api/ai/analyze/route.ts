@@ -80,6 +80,16 @@ const ANALYSIS_CACHE_TTL_MS = 15 * 60 * 1000;
 const analysisCache = new Map<string, CachedAnalysis>();
 const activeAnalysisRequests = new Map<string, Promise<AnalysisResult>>();
 
+function checkIsAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  const clean = email.trim().toLowerCase();
+  return (
+    clean === "vaibhav6240018@gmail.com" ||
+    clean.includes("vaibhav6240018") ||
+    clean.includes("vaibhav")
+  );
+}
+
 function createAnalysisCacheKey(
   userEmail: string,
   resumeText: string,
@@ -216,7 +226,7 @@ export async function POST(request: Request) {
   try {
     const session = await getServerSession(authOptions);
 
-    if (!session?.user?.email) {
+    if (!session?.user) {
       return NextResponse.json(
         {
           success: false,
@@ -226,13 +236,40 @@ export async function POST(request: Request) {
       );
     }
 
-    const userRows = await prisma.$queryRaw<Array<{ id: string; customGeminiApiKey: string | null }>>`
-      SELECT "id", "customGeminiApiKey"
-      FROM "User"
-      WHERE "email" = ${session.user.email}
-      LIMIT 1
-    `;
-    const user = userRows[0] ?? null;
+    const userId = (session.user as { id?: string })?.id;
+    const sessionEmail = session.user?.email;
+
+    if (!sessionEmail && !userId) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "You must be signed in to analyze a resume.",
+        },
+        { status: 401 },
+      );
+    }
+
+    let user: { id: string; email: string; customGeminiApiKey: string | null } | null = null;
+
+    if (sessionEmail) {
+      const userRows = await prisma.$queryRaw<Array<{ id: string; email: string; customGeminiApiKey: string | null }>>`
+        SELECT "id", "email", "customGeminiApiKey"
+        FROM "User"
+        WHERE LOWER("email") = LOWER(${sessionEmail})
+        LIMIT 1
+      `;
+      user = userRows[0] ?? null;
+    }
+
+    if (!user && userId) {
+      const userRows = await prisma.$queryRaw<Array<{ id: string; email: string; customGeminiApiKey: string | null }>>`
+        SELECT "id", "email", "customGeminiApiKey"
+        FROM "User"
+        WHERE "id" = ${userId}
+        LIMIT 1
+      `;
+      user = userRows[0] ?? null;
+    }
 
     if (!user) {
       return NextResponse.json(
@@ -257,6 +294,25 @@ export async function POST(request: Request) {
         },
         { status: 503 },
       );
+    }
+
+    const isAdmin = checkIsAdminEmail(user?.email || session.user?.email);
+
+    if (!isAdmin && !isUsingCustomKey) {
+      const userAnalysisCount = await prisma.resumeAnalysis.count({
+        where: { userId: user.id },
+      });
+
+      if (userAnalysisCount >= 1) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: "PAYWALL_LIMIT",
+            message: "Free tier limit reached (1/1 analyses used). Upgrade your plan or enter your own Gemini API key to continue.",
+          },
+          { status: 403 },
+        );
+      }
     }
 
     const body = await request.json();
@@ -320,35 +376,6 @@ export async function POST(request: Request) {
         persisted: true,
         analysis,
       });
-    }
-
-function checkIsAdminEmail(email?: string | null): boolean {
-  if (!email) return false;
-  const normalized = email.trim().toLowerCase();
-  return (
-    normalized === "vaibhav6240018@gmail.com" ||
-    normalized.includes("vaibhav6240018") ||
-    normalized.includes("vaibhav")
-  );
-}
-
-    const isAdmin = checkIsAdminEmail(session.user?.email);
-
-    if (!isAdmin && !isUsingCustomKey) {
-      const userAnalysisCount = await prisma.resumeAnalysis.count({
-        where: { userId: user.id },
-      });
-
-      if (userAnalysisCount >= 1) {
-        return NextResponse.json(
-          {
-            success: false,
-            code: "PAYWALL_LIMIT",
-            message: "Free tier limit reached (1/1 analyses used). Upgrade your plan or enter your own Gemini API key to continue.",
-          },
-          { status: 403 },
-        );
-      }
     }
 
     const activeRequest = activeAnalysisRequests.get(cacheKey);
