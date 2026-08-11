@@ -1,5 +1,6 @@
 import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
+import GoogleProvider from "next-auth/providers/google";
 import { compare } from "bcryptjs";
 import { z } from "zod";
 
@@ -14,7 +15,14 @@ const credentialsSchema = z.object({
   password: z.string().min(1),
 });
 
+console.log("[DEBUG NEXTAUTH] Google Client ID:", process.env.GOOGLE_CLIENT_ID);
+console.log(
+  "[DEBUG NEXTAUTH] Google Secret exists:",
+  !!process.env.GOOGLE_CLIENT_SECRET
+);
+
 export const authOptions: NextAuthOptions = {
+  secret: process.env.NEXTAUTH_SECRET || "super-secret-resume-intelligence-jwt-key-2026",
   session: {
     strategy: "jwt",
   },
@@ -22,6 +30,11 @@ export const authOptions: NextAuthOptions = {
     signIn: "/login",
   },
   providers: [
+    GoogleProvider({
+      clientId: process.env.GOOGLE_CLIENT_ID || "missing_google_client_id",
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET || "missing_google_client_secret",
+      allowDangerousEmailAccountLinking: true,
+    }),
     CredentialsProvider({
       name: "Credentials",
       credentials: {
@@ -43,15 +56,13 @@ export const authOptions: NextAuthOptions = {
 
         const { email, password } = parsedCredentials.data;
 
-        const user = await prisma.user.findUnique({
-          where: { email },
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            password: true,
-          },
-        });
+        const userRows = await prisma.$queryRaw<Array<{ id: string; name: string; email: string; password: string | null }>>`
+          SELECT "id", "name", "email", "password"
+          FROM "User"
+          WHERE LOWER("email") = LOWER(${email})
+          LIMIT 1
+        `;
+        const user = userRows[0] ?? null;
 
         if (!user?.password) {
           return null;
@@ -72,6 +83,28 @@ export const authOptions: NextAuthOptions = {
     }),
   ],
   callbacks: {
+    async signIn({ user, account }) {
+      if (account?.provider === "google" && user.email) {
+        const existingUser = await prisma.user.findUnique({
+          where: { email: user.email.toLowerCase().trim() },
+        });
+
+        if (!existingUser) {
+          const created = await prisma.user.create({
+            data: {
+              email: user.email.toLowerCase().trim(),
+              name: user.name || user.email.split("@")[0],
+              image: user.image,
+              emailVerified: new Date(),
+            },
+          });
+          user.id = created.id;
+        } else {
+          user.id = existingUser.id;
+        }
+      }
+      return true;
+    },
     async jwt({ token, user }) {
       if (user) {
         token.id = user.id;

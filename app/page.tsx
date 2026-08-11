@@ -294,22 +294,13 @@ export default function Home() {
 
           <div className="flex items-center justify-end gap-2">
             {!isLoggedIn && (
-              <>
-                <Link
-                  href="/login"
-                  className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.035] px-3.5 text-sm font-medium text-zinc-300 transition hover:border-white/[0.15] hover:bg-white/[0.06] hover:text-white"
-                >
-                  <LogIn className="h-4 w-4" />
-                  Login
-                </Link>
-
-                <Link
-                  href="/register"
-                  className="inline-flex h-10 items-center rounded-xl bg-white px-4 text-sm font-semibold text-black transition hover:bg-zinc-200"
-                >
-                  Create account
-                </Link>
-              </>
+              <Link
+                href="/login"
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-black transition hover:bg-zinc-200"
+              >
+                <LogIn className="h-4 w-4" />
+                Sign in
+              </Link>
             )}
 
             {isLoggedIn && (

@@ -47,3 +47,13 @@ export type User = Prisma.UserModel
  * 
  */
 export type VerificationToken = Prisma.VerificationTokenModel
+/**
+ * Model PasswordResetOtp
+ * 
+ */
+export type PasswordResetOtp = Prisma.PasswordResetOtpModel
+/**
+ * Model PhoneOtp
+ * 
+ */
+export type PhoneOtp = Prisma.PhoneOtpModel
