@@ -6,27 +6,36 @@ const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
-const databaseUrl = new URL(process.env.DATABASE_URL!);
+function createPrismaClient(): PrismaClient {
+  const rawUrl = process.env.DATABASE_URL;
+  if (!rawUrl) {
+    console.error("DATABASE_URL is not set in environment variables!");
+    return new PrismaClient();
+  }
 
-databaseUrl.searchParams.delete("sslmode");
-databaseUrl.searchParams.delete("sslcert");
-databaseUrl.searchParams.delete("sslkey");
-databaseUrl.searchParams.delete("sslrootcert");
+  try {
+    const databaseUrl = new URL(rawUrl);
+    databaseUrl.searchParams.delete("sslmode");
+    databaseUrl.searchParams.delete("sslcert");
+    databaseUrl.searchParams.delete("sslkey");
+    databaseUrl.searchParams.delete("sslrootcert");
 
-const pool = new Pool({
-  connectionString: databaseUrl.toString(),
-  ssl: {
-    rejectUnauthorized: false,
-  },
-});
+    const pool = new Pool({
+      connectionString: databaseUrl.toString(),
+      ssl: {
+        rejectUnauthorized: false,
+      },
+    });
 
-const adapter = new PrismaPg(pool);
+    const adapter = new PrismaPg(pool);
+    return new PrismaClient({ adapter });
+  } catch (err) {
+    console.error("Error creating PrismaPg adapter:", err);
+    return new PrismaClient();
+  }
+}
 
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient({
-    adapter,
-  });
+export const prisma = globalForPrisma.prisma ?? createPrismaClient();
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;

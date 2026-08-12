@@ -45,10 +45,11 @@ export async function GET() {
       );
     }
 
-    const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
-      select: { id: true },
-    });
+    const email = session.user.email.trim().toLowerCase();
+    const userRows = await prisma.$queryRaw<Array<{ id: string }>>` 
+      SELECT "id" FROM "User" WHERE LOWER("email") = LOWER(${email}) LIMIT 1
+    `;
+    const user = userRows[0] ?? null;
 
     if (!user) {
       return NextResponse.json(
@@ -84,10 +85,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
-      select: { id: true },
-    });
+    const email2 = session.user.email.trim().toLowerCase();
+    const userRows2 = await prisma.$queryRaw<Array<{ id: string }>>` 
+      SELECT "id" FROM "User" WHERE LOWER("email") = LOWER(${email2}) LIMIT 1
+    `;
+    const user = userRows2[0] ?? null;
 
     if (!user) {
       return NextResponse.json(

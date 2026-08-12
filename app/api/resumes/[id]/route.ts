@@ -30,10 +30,13 @@ async function getAuthenticatedUser() {
     return null;
   }
 
-  return prisma.user.findUnique({
-    where: { email },
-    select: { id: true },
-  });
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT "id"
+    FROM "User"
+    WHERE LOWER("email") = LOWER(${email})
+    LIMIT 1
+  `;
+  return rows[0] ?? null;
 }
 
 type RouteContext = {

@@ -51,12 +51,14 @@ async function getAuthenticatedUserId() {
     return null;
   }
 
-  const user = await prisma.user.findUnique({
-    where: { email: session.user.email },
-    select: { id: true },
-  });
-
-  return user?.id ?? null;
+  const email = session.user.email.trim().toLowerCase();
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT "id"
+    FROM "User"
+    WHERE LOWER("email") = LOWER(${email})
+    LIMIT 1
+  `;
+  return rows[0]?.id ?? null;
 }
 
 export async function GET(request: Request) {

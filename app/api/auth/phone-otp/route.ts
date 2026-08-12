@@ -46,8 +46,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
-      otp,
-      message: `Your 6-digit OTP code for ${cleanPhone} is ${otp}.`,
+      message: `A 6-digit OTP code has been generated for ${cleanPhone}. Check your registered email.`,
     });
   } catch (error) {
     console.error("Failed to generate mobile OTP:", error);

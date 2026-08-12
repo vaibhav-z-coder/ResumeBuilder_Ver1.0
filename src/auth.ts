@@ -15,11 +15,7 @@ const credentialsSchema = z.object({
   password: z.string().min(1),
 });
 
-console.log("[DEBUG NEXTAUTH] Google Client ID:", process.env.GOOGLE_CLIENT_ID);
-console.log(
-  "[DEBUG NEXTAUTH] Google Secret exists:",
-  !!process.env.GOOGLE_CLIENT_SECRET
-);
+
 
 export const authOptions: NextAuthOptions = {
   secret: process.env.NEXTAUTH_SECRET || "super-secret-resume-intelligence-jwt-key-2026",
@@ -85,14 +81,16 @@ export const authOptions: NextAuthOptions = {
   callbacks: {
     async signIn({ user, account }) {
       if (account?.provider === "google" && user.email) {
-        const existingUser = await prisma.user.findUnique({
-          where: { email: user.email.toLowerCase().trim() },
-        });
+        const cleanEmail = user.email.toLowerCase().trim();
+        const existingRows = await prisma.$queryRaw<Array<{ id: string }>>` 
+          SELECT "id" FROM "User" WHERE LOWER("email") = LOWER(${cleanEmail}) LIMIT 1
+        `;
+        const existingUser = existingRows[0] ?? null;
 
         if (!existingUser) {
           const created = await prisma.user.create({
             data: {
-              email: user.email.toLowerCase().trim(),
+              email: cleanEmail,
               name: user.name || user.email.split("@")[0],
               image: user.image,
               emailVerified: new Date(),

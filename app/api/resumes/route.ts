@@ -28,14 +28,13 @@ async function getAuthenticatedUser() {
     return null;
   }
 
-  return prisma.user.findUnique({
-    where: { email },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-    },
-  });
+  const rows = await prisma.$queryRaw<Array<{ id: string; name: string; email: string }>>`
+    SELECT "id", "name", "email"
+    FROM "User"
+    WHERE LOWER("email") = LOWER(${email})
+    LIMIT 1
+  `;
+  return rows[0] ?? null;
 }
 
 export async function GET() {
@@ -239,10 +238,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json(
       {
         success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Unable to delete the resume right now.",
+        message: "Unable to delete the resume right now.",
       },
       { status: 500 },
     );
