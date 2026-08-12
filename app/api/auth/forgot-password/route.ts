@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { userFriendlyError } from "@/lib/error";
 
 const forgotPasswordSchema = z.object({
   email: z.string().trim().email().transform((val) => val.toLowerCase()),
@@ -91,7 +92,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           success: false,
-          message: `Resend Email Delivery Failed: ${resendData.error?.message || resendData.message || "Unable to send email via Resend."}`,
+          message: "Email delivery is currently unavailable. Please try again later.",
         },
         { status: resendRes.status || 500 },
       );
@@ -120,10 +121,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Unable to process password reset request right now.",
+        message: userFriendlyError(error),
       },
       { status: 500 },
     );

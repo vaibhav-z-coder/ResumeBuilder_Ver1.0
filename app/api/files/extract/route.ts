@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import pdfParse from "pdf-parse";
+import { userFriendlyError } from "@/lib/error";
 import * as mammoth from "mammoth";
 
 export const runtime = "nodejs";
@@ -346,10 +347,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Unable to read this file right now.",
+        message: userFriendlyError(error),
       },
       { status: 500 },
     );

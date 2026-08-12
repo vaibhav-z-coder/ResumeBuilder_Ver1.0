@@ -55,7 +55,7 @@ export const authOptions: NextAuthOptions = {
         const userRows = await prisma.$queryRaw<Array<{ id: string; name: string; email: string; password: string | null }>>`
           SELECT "id", "name", "email", "password"
           FROM "User"
-          WHERE LOWER("email") = LOWER(${email})
+          WHERE TRIM(LOWER("email")) = TRIM(LOWER(${email}))
           LIMIT 1
         `;
         const user = userRows[0] ?? null;
@@ -64,7 +64,8 @@ export const authOptions: NextAuthOptions = {
           return null;
         }
 
-        const passwordMatches = await compare(password, user.password);
+        const cleanPassword = password.trim();
+        const passwordMatches = await compare(cleanPassword, user.password);
 
         if (!passwordMatches) {
           return null;
@@ -83,7 +84,7 @@ export const authOptions: NextAuthOptions = {
       if (account?.provider === "google" && user.email) {
         const cleanEmail = user.email.toLowerCase().trim();
         const existingRows = await prisma.$queryRaw<Array<{ id: string }>>` 
-          SELECT "id" FROM "User" WHERE LOWER("email") = LOWER(${cleanEmail}) LIMIT 1
+          SELECT "id" FROM "User" WHERE TRIM(LOWER("email")) = TRIM(LOWER(${cleanEmail})) LIMIT 1
         `;
         const existingUser = existingRows[0] ?? null;
 

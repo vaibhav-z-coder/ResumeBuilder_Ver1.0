@@ -77,7 +77,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const hashedPassword = password ? await hash(password, 10) : null;
+    const cleanPassword = password ? password.trim() : null;
+    const hashedPassword = cleanPassword ? await hash(cleanPassword, 10) : null;
     const userId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     const fullName = `${firstName.trim()} ${lastName.trim()}`;
     const now = new Date();

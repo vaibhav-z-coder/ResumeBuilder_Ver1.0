@@ -62,7 +62,7 @@ export default function LoginPage() {
     try {
       const result = await signIn("credentials", {
         email: email.trim().toLowerCase(),
-        password,
+        password: password.trim(),
         redirect: false,
       });
 
@@ -73,7 +73,7 @@ export default function LoginPage() {
         return;
       }
 
-      window.location.href = "/builder/new";
+      window.location.href = "/";
     } catch (error) {
       console.error("Login failed:", error);
       setErrors({
@@ -88,7 +88,7 @@ export default function LoginPage() {
     setIsGoogleSubmitting(true);
     setErrors({});
     try {
-      const res = await signIn("google", { callbackUrl: "/analyzer", redirect: false });
+      const res = await signIn("google", { callbackUrl: "/", redirect: false });
       if (res?.error) {
         if (res.error === "Configuration" || res.error === "OAuthSignin" || res.error.includes("Client")) {
           setErrors({
@@ -101,7 +101,7 @@ export default function LoginPage() {
       } else if (res?.url) {
         window.location.href = res.url;
       } else {
-        await signIn("google", { callbackUrl: "/analyzer" });
+        await signIn("google", { callbackUrl: "/" });
       }
     } catch (error) {
       console.error("Google sign in error:", error);

@@ -97,7 +97,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           success: false,
-          message: `Resend Email Delivery Failed: ${resendData.error?.message || resendData.message || "Unable to send email via Resend."}`,
+          message: "Email delivery is currently unavailable. Please try again later.",
         },
         { status: resendRes.status || 500 },
       );

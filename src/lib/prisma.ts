@@ -10,7 +10,9 @@ function createPrismaClient(): PrismaClient {
   const rawUrl = process.env.DATABASE_URL;
   if (!rawUrl) {
     console.error("DATABASE_URL is not set in environment variables!");
-    return new PrismaClient();
+    const pool = new Pool({ connectionString: "" });
+    const adapter = new PrismaPg(pool);
+    return new PrismaClient({ adapter });
   }
 
   try {
@@ -31,7 +33,9 @@ function createPrismaClient(): PrismaClient {
     return new PrismaClient({ adapter });
   } catch (err) {
     console.error("Error creating PrismaPg adapter:", err);
-    return new PrismaClient();
+    const pool = new Pool({ connectionString: rawUrl });
+    const adapter = new PrismaPg(pool);
+    return new PrismaClient({ adapter });
   }
 }
 

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { authOptions } from "@/auth";
+import { userFriendlyError } from "@/lib/error";
 
 const improveSchema = z.object({
   text: z.string().trim().min(10).max(6000),
@@ -92,10 +93,9 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           success: false,
-          message: "Please provide valid resume content to improve.",
-          errors: result.error.flatten().fieldErrors,
+          message: userFriendlyError(result.error),
         },
-        { status: 400 },
+        { status: 500 },
       );
     }
 
