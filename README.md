@@ -1,4 +1,12 @@
+<div align="center">
+  <img src="https://capsule-render.vercel.app/api?type=waving&color=0:0F172A,50:2563EB,100:06B6D4&height=180&section=header&text=Vaibhav%20Singh&fontSize=42&fontColor=ffffff&animation=twinkling&fontAlignY=35" width="100%"/>
+</div>
+
+
+</div>
+
 # Resume Builder (AI-Resume-Builder)
+
 ## 🎯 Project Overview
 
 A modern, AI-powered resume generation platform that lets users create ATS-optimized resumes in seconds. The app includes:
