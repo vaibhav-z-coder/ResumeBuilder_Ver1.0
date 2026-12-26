@@ -20,6 +20,7 @@ import {
 const primaryActions = [
   {
     title: "Build a new resume",
+    href: "/builder",
     description:
       "Create a structured, ATS-friendly resume with live preview and AI improvements.",
     icon: PenLine,
@@ -28,6 +29,7 @@ const primaryActions = [
   },
   {
     title: "Analyze a resume",
+    href: "/analyzer",
     description:
       "Compare a resume with a job description and generate a detailed ATS report.",
     icon: FileSearch,
@@ -36,6 +38,7 @@ const primaryActions = [
   },
   {
     title: "My resumes",
+    href: "/resumes",
     description:
       "Open, edit, preview, download, or delete resumes saved to your account.",
     icon: FileText,
@@ -44,6 +47,7 @@ const primaryActions = [
   },
   {
     title: "Analysis history",
+    href: "/analyzer/history",
     description:
       "Review saved ATS reports, open full details, share reports, or remove old records.",
     icon: History,
@@ -365,10 +369,11 @@ export default function Home() {
                   const Icon = action.icon;
 
                   return (
-                    <article
+                    <Link
+                      href={action.href}
                       key={action.title}
                       style={{ animationDelay: `${index * 110}ms` }}
-                      className="workspace-card group relative overflow-hidden rounded-[22px] border border-white/[0.08] bg-[linear-gradient(145deg,rgba(28,28,33,0.95),rgba(14,14,18,0.98))] p-4 shadow-[0_18px_45px_rgba(0,0,0,0.28)] transition duration-300 hover:-translate-y-1 hover:border-white/[0.16] hover:shadow-[0_24px_60px_rgba(0,0,0,0.38)]"
+                      className="workspace-card group relative block focus-visible:ring-2 focus-visible:ring-violet-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 overflow-hidden rounded-[22px] border border-white/[0.08] bg-[linear-gradient(145deg,rgba(28,28,33,0.95),rgba(14,14,18,0.98))] p-4 shadow-[0_18px_45px_rgba(0,0,0,0.28)] transition duration-300 hover:-translate-y-1 hover:border-white/[0.16] hover:shadow-[0_24px_60px_rgba(0,0,0,0.38)]"
                     >
                       <div className="absolute inset-0 opacity-0 transition duration-500 group-hover:opacity-100">
                         <div className="absolute -right-10 -top-12 h-28 w-28 rounded-full bg-violet-400/[0.08] blur-3xl" />
@@ -400,7 +405,7 @@ export default function Home() {
                       <div className="relative mt-4 h-px overflow-hidden bg-white/[0.05]">
                         <div className="workspace-card-line h-full w-1/3 bg-[linear-gradient(90deg,transparent,rgba(167,139,250,0.75),rgba(56,189,248,0.65),transparent)]" />
                       </div>
-                    </article>
+                    </Link>
                   );
                 })}
               </div>
