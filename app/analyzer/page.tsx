@@ -24,6 +24,7 @@ import { ATSBreakdown } from "./components/ATSBreakdown";
 import { SkillMatch } from "./components/SkillMatch";
 import { ResumeIntelligenceMap } from "./components/ResumeIntelligenceMap";
 import { NodeDetailDrawer } from "./components/NodeDetailDrawer";
+import { AnalyzerUploads, type UploadTarget } from "./utils/uploads";
 import { GraphNode } from "./utils/analysisToGraph";
 
 type AnalysisResult = {
@@ -49,8 +50,6 @@ type ExtractFileResponse = {
   fileName?: string;
   text?: string;
 };
-
-type UploadTarget = "resume" | "job";
 
 function getMessagePresentation(message: string) {
   const normalized = message.toLowerCase();
@@ -500,8 +499,24 @@ export default function AnalyzerPage() {
   const [isExtractingResume, setIsExtractingResume] = useState(false);
   const [isExtractingJob, setIsExtractingJob] = useState(false);
   const [selectedGraphNode, setSelectedGraphNode] = useState<GraphNode | null>(null);
-  const extractedFileCacheRef = useRef<Map<string, string>>(new Map());
-  const activeUploadRef = useRef<string | null>(null);
+  const [uploads] = useState(() => new AnalyzerUploads());
+  const analysisController = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      uploads.cancel("resume");
+      uploads.cancel("job");
+      analysisController.current?.abort();
+    };
+  }, [uploads]);
+
+  const cancelAnalysis = () => {
+    analysisController.current?.abort();
+    analysisController.current = null;
+    setIsAnalyzing(false);
+    setShowAnalysisSuccess(false);
+  };
+
   const resultSectionRef = useRef<HTMLElement | null>(null);
   const downloadMenuRef = useRef<HTMLDivElement | null>(null);
   const scorePresentation = analysis
@@ -595,9 +610,14 @@ export default function AnalyzerPage() {
     }
 
     const fileFingerprint = `${file.name}:${file.size}:${file.lastModified}`;
-    const cachedText = extractedFileCacheRef.current.get(fileFingerprint);
+    cancelAnalysis();
+    const setExtracting =
+      target === "resume" ? setIsExtractingResume : setIsExtractingJob;
+    const cachedText = uploads.getCached(fileFingerprint);
 
     if (cachedText) {
+      uploads.cancel(target);
+      setExtracting(false);
       if (target === "resume") {
         setResumeText(cachedText);
         setResumeFileName(file.name);
@@ -609,32 +629,27 @@ export default function AnalyzerPage() {
       return;
     }
 
-    if (activeUploadRef.current === fileFingerprint) {
+    const controller = uploads.start(target, fileFingerprint);
+    if (!controller) {
       setMessage("This file is already being processed.");
       return;
     }
 
-    const setExtracting =
-      target === "resume" ? setIsExtractingResume : setIsExtractingJob;
-
-    activeUploadRef.current = fileFingerprint;
     setExtracting(true);
+    const timeoutId = window.setTimeout(() => controller.abort(), 120_000);
+    controller.signal.addEventListener("abort", () => clearTimeout(timeoutId), { once: true });
 
     try {
       const formData = new FormData();
       formData.append("file", file);
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 120 * 1000); // 2 minutes
 
       const response = await fetch("/api/files/extract", {
         method: "POST",
         body: formData,
         signal: controller.signal,
       });
-      clearTimeout(timeoutId);
-
       const rawResponse = await response.text();
+      if (controller.signal.aborted) return;
 
       if (!rawResponse) {
         throw new Error("The file extraction API returned an empty response.");
@@ -666,48 +681,56 @@ export default function AnalyzerPage() {
         setJobFileName(data.fileName || file.name);
       }
 
-      extractedFileCacheRef.current.set(fileFingerprint, data.text);
+      uploads.remember(fileFingerprint, data.text);
       setMessage("File read successfully.");
-      } catch (error) {
-        console.error("Failed to extract uploaded file:", error);
-        // Translate technical errors into user‑friendly messages
-        const friendlyMessage = (() => {
-          if (!(error instanceof Error)) return "Unable to read this file right now.";
-          const msg = error.message;
-          if (msg.includes("AI document reading took longer")) {
-            return "The file is taking longer than expected to process. Please try a smaller PDF or try again later.";
-          }
-          if (msg.includes("Gemini free-tier quota") || msg.includes("Gemini quota")) {
-            return "The service is temporarily unavailable due to usage limits. Please try again in a few minutes.";
-          }
-          if (msg.includes("File size must be")) {
-            return "The uploaded file exceeds the allowed size limit. Please choose a smaller file.";
-          }
-          return "Unable to read this file right now. Please try again later.";
-        })();
-        setMessage(friendlyMessage);
-      } finally {
-      activeUploadRef.current = null;
-      setExtracting(false);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      console.error("Failed to extract uploaded file:", error);
+      // Translate technical errors into user‑friendly messages
+      const friendlyMessage = (() => {
+        if (!(error instanceof Error)) return "Unable to read this file right now.";
+        const msg = error.message;
+        if (msg.includes("AI document reading took longer")) {
+          return "The file is taking longer than expected to process. Please try a smaller PDF or try again later.";
+        }
+        if (msg.includes("Gemini free-tier quota") || msg.includes("Gemini quota")) {
+          return "The service is temporarily unavailable due to usage limits. Please try again in a few minutes.";
+        }
+        if (msg.includes("File size must be")) {
+          return "The uploaded file exceeds the allowed size limit. Please choose a smaller file.";
+        }
+        return "Unable to read this file right now. Please try again later.";
+      })();
+      setMessage(friendlyMessage);
+    } finally {
+      clearTimeout(timeoutId);
+      if (uploads.finish(target, controller)) {
+        setExtracting(false);
+        if (controller.signal.aborted) setMessage("File extraction timed out. Please try again.");
+      }
     }
   };
 
   const clearUploadedFile = (target: UploadTarget) => {
+    uploads.cancel(target);
+    cancelAnalysis();
     setMessage("");
 
     if (target === "resume") {
+      setIsExtractingResume(false);
       setResumeFileName("");
       setResumeText("");
       return;
     }
 
+    setIsExtractingJob(false);
     setJobFileName("");
     setJobDescription("");
   };
 
   const handleAnalyze = async () => {
     setMessage("");
-    setShowAnalysisSuccess(false);
+    cancelAnalysis();
     setAnalysis(null);
     setIsDownloadMenuOpen(false);
 
@@ -727,6 +750,8 @@ export default function AnalyzerPage() {
       return;
     }
 
+    const controller = new AbortController();
+    analysisController.current = controller;
     setIsAnalyzing(true);
 
     let resumeId: string | null = null;
@@ -747,6 +772,7 @@ export default function AnalyzerPage() {
     try {
       const response = await fetch("/api/ai/analyze", {
         method: "POST",
+        signal: controller.signal,
         headers: {
           "Content-Type": "application/json",
         },
@@ -760,6 +786,7 @@ export default function AnalyzerPage() {
       });
 
       const rawResponse = await response.text();
+      if (controller.signal.aborted) return;
 
       if (!rawResponse) {
         throw new Error("The analyzer API returned an empty response.");
@@ -783,15 +810,20 @@ export default function AnalyzerPage() {
       setAnalysis(data.analysis);
       setUserAnalysisCount((prev) => prev + 1);
       setShowAnalysisSuccess(true);
-      window.setTimeout(() => setShowAnalysisSuccess(false), 1000);
+      const toastTimer = window.setTimeout(() => setShowAnalysisSuccess(false), 1000);
 
-      window.setTimeout(() => {
+      const scrollTimer = window.setTimeout(() => {
         resultSectionRef.current?.scrollIntoView({
           behavior: "smooth",
           block: "start",
         });
       }, 420);
+      controller.signal.addEventListener("abort", () => {
+        clearTimeout(toastTimer);
+        clearTimeout(scrollTimer);
+      }, { once: true });
     } catch (error) {
+      if (controller.signal.aborted) return;
       console.error("Failed to analyze resume:", error);
       setMessage(
         error instanceof Error
@@ -799,7 +831,7 @@ export default function AnalyzerPage() {
           : "Unable to analyze this resume right now.",
       );
     } finally {
-      setIsAnalyzing(false);
+      if (!controller.signal.aborted) setIsAnalyzing(false);
     }
   };
 
@@ -923,7 +955,7 @@ export default function AnalyzerPage() {
                 </p>
               </div>
 
-              {resumeFileName && (
+              {(resumeFileName || isExtractingResume) && (
                 <button
                   type="button"
                   onClick={() => clearUploadedFile("resume")}
@@ -999,7 +1031,7 @@ export default function AnalyzerPage() {
                 </p>
               </div>
 
-              {jobFileName && (
+              {(jobFileName || isExtractingJob) && (
                 <button
                   type="button"
                   onClick={() => clearUploadedFile("job")}
