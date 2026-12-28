@@ -1,9 +1,8 @@
-
-
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import ConfirmModal from "@/app/components/ConfirmModal";
 import { useRouter } from "next/navigation";
 import { getSession } from "next-auth/react";
 import {
@@ -309,6 +308,7 @@ export default function AnalysisHistoryPage() {
   const [total, setTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [analysisToDelete, setAnalysisToDelete] = useState<string | null>(null);
   const [selectedAnalysis, setSelectedAnalysis] = useState<AnalysisItem | null>(
     null,
   );
@@ -365,12 +365,6 @@ export default function AnalysisHistoryPage() {
   }, [page]);
 
   const handleDelete = async (analysisId: string) => {
-    const confirmed = window.confirm(
-      "Delete this saved analysis? This action cannot be undone.",
-    );
-
-    if (!confirmed) return;
-
     setDeletingId(analysisId);
     setMessage("");
 
@@ -390,6 +384,7 @@ export default function AnalysisHistoryPage() {
       );
       setTotal((current) => Math.max(0, current - 1));
       setMessage("Analysis deleted successfully.");
+      setAnalysisToDelete(null);
 
       if (analyses.length === 1 && page > 1) {
         setPage((current) => current - 1);
@@ -658,7 +653,7 @@ export default function AnalysisHistoryPage() {
 
                       <button
                         type="button"
-                        onClick={() => void handleDelete(analysis.id)}
+                        onClick={() => setAnalysisToDelete(analysis.id)}
                         disabled={deletingId === analysis.id}
                         className="inline-flex h-10 items-center gap-2 rounded-xl border border-rose-400/15 bg-rose-400/[0.07] px-3 text-sm font-medium text-rose-300 transition hover:border-rose-400/25 hover:bg-rose-400/[0.11] disabled:cursor-wait disabled:opacity-60"
                       >
@@ -704,6 +699,19 @@ export default function AnalysisHistoryPage() {
           </>
         )}
       </div>
+
+      <ConfirmModal
+        isOpen={analysisToDelete !== null}
+        title="Delete Analysis?"
+        description="Delete this saved analysis? This action cannot be undone."
+        confirmLabel="Delete Analysis"
+        isLoading={deletingId !== null}
+        onCancel={() => setAnalysisToDelete(null)}
+        onConfirm={() => {
+          if (analysisToDelete) void handleDelete(analysisToDelete);
+        }}
+      />
+
       {selectedAnalysis && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 py-6 backdrop-blur-sm"

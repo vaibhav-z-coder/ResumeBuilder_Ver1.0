@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import ConfirmModal from "@/app/components/ConfirmModal";
 import {
   ArrowLeft,
   Download,
@@ -15,9 +16,7 @@ import {
 } from "lucide-react";
 
 /**
- * ──────────────────────────────────────────────────────────────────────────────
  * TYPE DEFINITIONS
- * ──────────────────────────────────────────────────────────────────────────────
  */
 
 type SavedResume = {
@@ -39,22 +38,20 @@ type ResumesResponse = {
 };
 
 /**
- * ──────────────────────────────────────────────────────────────────────────────
  * PAGE COMPONENT: Saved Resumes Dashboard
- * ──────────────────────────────────────────────────────────────────────────────
  */
+
 export default function ResumesPage() {
   const [resumes, setResumes] = useState<SavedResume[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [resumeToDelete, setResumeToDelete] = useState<string | null>(null);
 
   /**
    * Fetches all saved resumes associated with the authenticated user account.
    */
   const loadResumes = async () => {
-    setIsLoading(true);
-    setError("");
 
     try {
       const response = await fetch("/api/resumes", {
@@ -89,17 +86,9 @@ export default function ResumesPage() {
   };
 
   /**
-   * Requests deletion of a specific resume item after confirmation.
+   * Deletes a resume after confirmation through ConfirmModal.
    */
   const handleDeleteResume = async (resumeId: string) => {
-    const shouldDelete = window.confirm(
-      "Are you sure you want to delete this resume? This action cannot be undone.",
-    );
-
-    if (!shouldDelete) {
-      return;
-    }
-
     setDeletingId(resumeId);
     setError("");
 
@@ -125,10 +114,11 @@ export default function ResumesPage() {
         return;
       }
 
-      // Optimistically update the UI by filtering out deleted resume
       setResumes((currentResumes) =>
         currentResumes.filter((resume) => resume.id !== resumeId),
       );
+
+      setResumeToDelete(null);
     } catch (error) {
       console.error("Failed to delete resume:", error);
       setError(
@@ -143,8 +133,12 @@ export default function ResumesPage() {
 
   // Load user resumes on component mount
   useEffect(() => {
+  const timer = window.setTimeout(() => {
     void loadResumes();
-  }, []);
+  }, 0);
+
+  return () => window.clearTimeout(timer);
+}, []);
 
   return (
     <main className="relative min-h-screen overflow-hidden bg-zinc-950 px-5 py-8 text-white">
@@ -179,7 +173,7 @@ export default function ResumesPage() {
           <div className="mt-2 h-1.5 w-24 rounded-full bg-zinc-800" />
         </div>
       </div>
-      
+
       <div className="relative z-10 mx-auto max-w-6xl">
         {/* Navigation header toolbar */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -209,7 +203,8 @@ export default function ResumesPage() {
               Your saved resumes
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-zinc-400">
-              Review every resume saved to your account and continue building new versions.
+              Review every resume saved to your account and continue building
+              new versions.
             </p>
           </div>
 
@@ -220,11 +215,13 @@ export default function ResumesPage() {
               disabled={isLoading}
               className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <RefreshCw className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`} />
+              <RefreshCw
+                className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`}
+              />
               Refresh
             </button>
 
-             <Link
+            <Link
               href="/builder/new"
               className="shimmer-btn inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-500 to-sky-500 px-4 py-2.5 text-sm font-semibold text-white transition-all duration-300 hover:shadow-[0_0_25px_rgba(139,92,246,0.3)] hover:-translate-y-0.5"
             >
@@ -234,7 +231,7 @@ export default function ResumesPage() {
           </div>
         </div>
 
-        {/* List content states (Loading / Error / Empty / Grid) */}
+        {/* List content states */}
         {isLoading ? (
           <div className="flex min-h-[420px] items-center justify-center">
             <div className="flex items-center gap-3 text-sm text-zinc-400">
@@ -249,10 +246,14 @@ export default function ResumesPage() {
         ) : resumes.length === 0 ? (
           <div className="mt-8 rounded-3xl border border-dashed border-zinc-700 bg-zinc-900/40 px-6 py-16 text-center animate-fade-in-up">
             <FileText className="mx-auto h-10 w-10 text-zinc-600" />
-            <h2 className="mt-5 text-xl font-semibold">No resumes saved yet</h2>
+            <h2 className="mt-5 text-xl font-semibold">
+              No resumes saved yet
+            </h2>
             <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-zinc-500">
-              Create your first resume and save it to your account. It will appear here automatically.
+              Create your first resume and save it to your account. It will
+              appear here automatically.
             </p>
+
             <Link
               href="/builder/new"
               className="mt-6 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-zinc-200"
@@ -260,10 +261,20 @@ export default function ResumesPage() {
               <Plus className="h-4 w-4" />
               Build your first resume
             </Link>
+
             <div className="mx-auto mt-8 flex justify-center gap-3">
-              <div className="h-2 w-2 animate-float rounded-full bg-violet-400/40" style={{ animationDelay: '0ms' }} />
-              <div className="h-2 w-2 animate-float rounded-full bg-sky-400/40" style={{ animationDelay: '200ms' }} />
-              <div className="h-2 w-2 animate-float rounded-full bg-emerald-400/40" style={{ animationDelay: '400ms' }} />
+              <div
+                className="h-2 w-2 animate-float rounded-full bg-violet-400/40"
+                style={{ animationDelay: "0ms" }}
+              />
+              <div
+                className="h-2 w-2 animate-float rounded-full bg-sky-400/40"
+                style={{ animationDelay: "200ms" }}
+              />
+              <div
+                className="h-2 w-2 animate-float rounded-full bg-emerald-400/40"
+                style={{ animationDelay: "400ms" }}
+              />
             </div>
           </div>
         ) : (
@@ -284,7 +295,8 @@ export default function ResumesPage() {
                         Saved
                       </span>
                       <span className="inline-flex items-center rounded-full border border-white/[0.08] bg-white/[0.035] px-2.5 py-1 text-[10px] font-medium text-zinc-500">
-                        Updated {new Date(resume.updatedAt).toLocaleDateString()}
+                        Updated{" "}
+                        {new Date(resume.updatedAt).toLocaleDateString()}
                       </span>
                     </div>
 
@@ -361,7 +373,7 @@ export default function ResumesPage() {
 
                     <button
                       type="button"
-                      onClick={() => handleDeleteResume(resume.id)}
+                      onClick={() => setResumeToDelete(resume.id)}
                       disabled={deletingId === resume.id}
                       className="inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-xl border border-red-500/20 bg-red-500/[0.07] px-3 text-xs font-semibold text-red-300 transition hover:border-red-400/30 hover:bg-red-500/[0.13] disabled:cursor-not-allowed disabled:opacity-60"
                     >
@@ -379,11 +391,26 @@ export default function ResumesPage() {
           </section>
         )}
       </div>
-      
+
+      <ConfirmModal
+        isOpen={resumeToDelete !== null}
+        title="Delete Resume?"
+        description="Are you sure you want to delete this resume? This action cannot be undone."
+        confirmLabel="Delete Resume"
+        isLoading={deletingId !== null}
+        onCancel={() => setResumeToDelete(null)}
+        onConfirm={() => {
+          if (resumeToDelete) {
+            void handleDeleteResume(resumeToDelete);
+          }
+        }}
+      />
+
       {/* Dynamic float animation keyframes */}
       <style jsx>{`
         @keyframes resumeFloat {
-          0%, 100% {
+          0%,
+          100% {
             transform: translateY(0) rotate(-8deg);
           }
           50% {
@@ -392,7 +419,8 @@ export default function ResumesPage() {
         }
 
         @keyframes resumeFloatDelayed {
-          0%, 100% {
+          0%,
+          100% {
             transform: translateY(0) rotate(7deg);
           }
           50% {
