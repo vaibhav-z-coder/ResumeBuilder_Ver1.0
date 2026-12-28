@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getSession } from "next-auth/react";
@@ -308,6 +308,7 @@ export default function AnalysisHistoryPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [selectedAnalysis, setSelectedAnalysis] = useState<AnalysisItem | null>(
     null,
@@ -319,50 +320,77 @@ export default function AnalysisHistoryPage() {
     [page, totalPages],
   );
 
+  const loadAnalyses = useCallback(async () => {
+    setIsLoading(true);
+    setMessage("");
+
+    try {
+      const response = await fetch(
+        `/api/analyses?page=${page}&limit=${PAGE_LIMIT}`,
+        { cache: "no-store" },
+      );
+      const data = (await response.json()) as AnalysisHistoryResponse;
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to load analysis history.");
+      }
+
+      setAnalyses(data.analyses ?? []);
+      setTotal(data.total ?? 0);
+      setTotalPages(Math.max(data.totalPages ?? 1, 1));
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to load analysis history.",
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, [page]);
+
   useEffect(() => {
-    const checkSession = async () => {
+  let isActive = true;
+
+  const checkSession = async () => {
+    try {
       const session = await getSession();
+
+      if (!isActive) return;
 
       if (!session) {
         router.replace("/login");
+        setIsLoading(false);
+        return;
       }
-    };
 
-    void checkSession();
-  }, [router]);
+      setIsAuthenticated(true);
+    } catch (error) {
+      console.error("Failed to verify session:", error);
 
-  useEffect(() => {
-    const loadAnalyses = async () => {
-      setIsLoading(true);
-      setMessage("");
-
-      try {
-        const response = await fetch(
-          `/api/analyses?page=${page}&limit=${PAGE_LIMIT}`,
-          { cache: "no-store" },
-        );
-        const data = (await response.json()) as AnalysisHistoryResponse;
-
-        if (!response.ok || !data.success) {
-          throw new Error(data.message || "Unable to load analysis history.");
-        }
-
-        setAnalyses(data.analyses ?? []);
-        setTotal(data.total ?? 0);
-        setTotalPages(Math.max(data.totalPages ?? 1, 1));
-      } catch (error) {
-        setMessage(
-          error instanceof Error
-            ? error.message
-            : "Unable to load analysis history.",
-        );
-      } finally {
+      if (isActive) {
+        router.replace("/login");
         setIsLoading(false);
       }
-    };
+    }
+  };
 
-    void loadAnalyses();
-  }, [page]);
+  void checkSession();
+
+  return () => {
+    isActive = false;
+  };
+}, [router]);
+
+  useEffect(() => {
+  if (!isAuthenticated) return;
+
+  const runLoad = async () => {
+    await loadAnalyses();
+  };
+
+  void runLoad();
+}, [isAuthenticated, loadAnalyses]);
 
   const handleDelete = async (analysisId: string) => {
     const confirmed = window.confirm(
@@ -534,7 +562,8 @@ export default function AnalysisHistoryPage() {
 
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() => void loadAnalyses()}
+              disabled={isLoading}
               className="inline-flex h-12 items-center gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.035] px-4 text-sm font-medium text-zinc-200 transition hover:border-white/[0.16] hover:bg-white/[0.06]"
             >
               <RotateCcw className="h-4 w-4" />
@@ -550,13 +579,40 @@ export default function AnalysisHistoryPage() {
         )}
 
         {isLoading ? (
-          <div className="flex min-h-[420px] items-center justify-center rounded-[28px] border border-white/[0.08] bg-white/[0.025]">
-            <div className="text-center">
-              <Loader2 className="mx-auto h-7 w-7 animate-spin text-violet-300" />
-              <p className="mt-4 text-sm text-zinc-400">
-                Loading saved analyses...
-              </p>
-            </div>
+          <div
+            aria-label="Loading saved analyses"
+            aria-busy="true"
+            className="grid gap-5 lg:grid-cols-2"
+          >
+            {Array.from({ length: PAGE_LIMIT }).map((_, index) => (
+              <article
+                key={index}
+                className="min-h-[430px] animate-pulse rounded-[26px] border border-white/[0.08] bg-[#0D0D10] p-5"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="h-3 w-28 rounded bg-zinc-800" />
+                    <div className="mt-5 h-5 w-3/4 rounded bg-zinc-800" />
+                    <div className="mt-3 h-4 w-1/2 rounded bg-zinc-900" />
+                  </div>
+                  <div className="h-16 w-16 rounded-2xl bg-zinc-800" />
+                </div>
+                <div className="mt-8 space-y-3">
+                  <div className="h-3 w-full rounded bg-zinc-800" />
+                  <div className="h-3 w-full rounded bg-zinc-800" />
+                  <div className="h-3 w-2/3 rounded bg-zinc-800" />
+                </div>
+                <div className="mt-8 grid grid-cols-2 gap-3">
+                  <div className="h-20 rounded-2xl bg-zinc-900" />
+                  <div className="h-20 rounded-2xl bg-zinc-900" />
+                </div>
+                <div className="mt-8 flex justify-end gap-2 border-t border-white/[0.07] pt-4">
+                  <div className="h-10 w-24 rounded-xl bg-zinc-800" />
+                  <div className="h-10 w-20 rounded-xl bg-zinc-800" />
+                  <div className="h-10 w-20 rounded-xl bg-zinc-800" />
+                </div>
+              </article>
+            ))}
           </div>
         ) : analyses.length === 0 ? (
           <div className="flex min-h-[420px] flex-col items-center justify-center rounded-[28px] border border-dashed border-white/[0.12] bg-white/[0.02] px-6 text-center">
