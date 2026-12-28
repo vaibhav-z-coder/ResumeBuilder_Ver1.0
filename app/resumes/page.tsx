@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { getSession } from "next-auth/react";
 import {
   ArrowLeft,
   Download,
@@ -48,6 +50,7 @@ export default function ResumesPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const router = useRouter();
 
   /**
    * Fetches all saved resumes associated with the authenticated user account.
@@ -143,8 +146,19 @@ export default function ResumesPage() {
 
   // Load user resumes on component mount
   useEffect(() => {
-    void loadResumes();
-  }, []);
+  const checkSessionAndLoad = async () => {
+    const session = await getSession();
+
+    if (!session) {
+      router.replace("/login");
+      return;
+    }
+
+    await loadResumes();
+  };
+
+  void checkSessionAndLoad();
+}, [router]);
 
   return (
     <main className="relative min-h-screen overflow-hidden bg-zinc-950 px-5 py-8 text-white">
@@ -236,13 +250,55 @@ export default function ResumesPage() {
 
         {/* List content states (Loading / Error / Empty / Grid) */}
         {isLoading ? (
-          <div className="flex min-h-[420px] items-center justify-center">
-            <div className="flex items-center gap-3 text-sm text-zinc-400">
-              <Loader2 className="h-5 w-5 animate-spin" />
-              Loading your resumes...
-            </div>
+  <section
+    aria-label="Loading saved resumes"
+    aria-busy="true"
+    className="mt-8 grid gap-5 md:grid-cols-2 xl:grid-cols-3"
+  >
+    {Array.from({ length: 6 }).map((_, index) => (
+      <article
+        key={index}
+        className="animate-pulse rounded-[28px] border border-white/[0.08] bg-[linear-gradient(145deg,rgba(24,24,27,0.98),rgba(9,9,11,0.96))] p-5"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex-1">
+            <div className="mb-4 h-5 w-20 rounded-full bg-zinc-800" />
+            <div className="h-6 w-3/4 rounded-lg bg-zinc-800" />
+            <div className="mt-3 h-4 w-1/2 rounded-lg bg-zinc-900" />
           </div>
-        ) : error ? (
+          <div className="h-11 w-11 rounded-2xl bg-zinc-800" />
+        </div>
+
+        <div className="mt-7 grid grid-cols-2 gap-3">
+          <div className="rounded-2xl border border-white/[0.06] bg-white/[0.025] p-3.5">
+            <div className="h-3 w-16 rounded bg-zinc-800" />
+            <div className="mt-4 h-4 w-full rounded bg-zinc-800" />
+          </div>
+          <div className="rounded-2xl border border-white/[0.06] bg-white/[0.025] p-3.5">
+            <div className="h-3 w-16 rounded bg-zinc-800" />
+            <div className="mt-4 h-4 w-full rounded bg-zinc-800" />
+          </div>
+        </div>
+
+        <div className="mt-4 rounded-2xl border border-white/[0.06] bg-black/20 p-4">
+          <div className="h-3 w-32 rounded bg-zinc-800" />
+          <div className="mt-4 h-3 w-full rounded bg-zinc-800" />
+          <div className="mt-3 h-3 w-4/5 rounded bg-zinc-800" />
+          <div className="mt-3 h-3 w-3/5 rounded bg-zinc-800" />
+        </div>
+
+        <div className="mt-5 border-t border-white/[0.07] pt-4">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="h-9 rounded-xl bg-zinc-800" />
+            <div className="h-9 rounded-xl bg-zinc-800" />
+            <div className="h-9 rounded-xl bg-zinc-800" />
+            <div className="h-9 rounded-xl bg-zinc-800" />
+          </div>
+        </div>
+      </article>
+    ))}
+  </section>
+) : error ? (
           <div className="mt-8 rounded-2xl border border-red-500/30 bg-red-500/10 p-5 text-sm text-red-300">
             {error}
           </div>
