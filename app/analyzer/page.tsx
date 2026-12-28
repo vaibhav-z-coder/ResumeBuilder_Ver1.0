@@ -86,6 +86,23 @@ function getMessagePresentation(message: string) {
   };
 }
 
+function AnalyzerMessage({ message }: { message: string }) {
+  if (!message) return null;
+
+  const messagePresentation = getMessagePresentation(message);
+
+  return (
+    <div
+      className={`mt-6 flex items-start gap-3 rounded-2xl border px-4 py-3.5 text-sm shadow-[0_12px_30px_rgba(0,0,0,0.14)] ${messagePresentation.container}`}
+    >
+      <span
+        className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${messagePresentation.dot}`}
+      />
+      <p className="leading-6">{message}</p>
+    </div>
+  );
+}
+
 function getScorePresentation(score: number) {
   if (score >= 85) {
     return {
@@ -493,6 +510,8 @@ export default function AnalyzerPage() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [showAnalysisSuccess, setShowAnalysisSuccess] = useState(false);
   const [message, setMessage] = useState("");
+  const [resumeMessage, setResumeMessage] = useState("");
+  const [jobMessage, setJobMessage] = useState("");
   const [resumeFileName, setResumeFileName] = useState("");
   const [jobFileName, setJobFileName] = useState("");
   const [isDownloadMenuOpen, setIsDownloadMenuOpen] = useState(false);
@@ -596,16 +615,17 @@ export default function AnalyzerPage() {
 
 
   const handleFileUpload = async (file: File, target: UploadTarget) => {
-    setMessage("");
+    const setUploadMessage = target === "resume" ? setResumeMessage : setJobMessage;
+    setUploadMessage("");
 
     if (isSessionLoaded && !isAdmin && !hasCustomApiKey && userAnalysisCount >= 1) {
-      setMessage("Free analysis limit reached (1/1 used). Upgrade your plan or enter your own Gemini API key to analyze another resume.");
+      setUploadMessage("Free analysis limit reached (1/1 used). Upgrade your plan or enter your own Gemini API key to analyze another resume.");
       setIsPricingModalOpen(true);
       return;
     }
 
     if (file.size > 10 * 1024 * 1024) {
-      setMessage("File size must be 10 MB or less.");
+      setUploadMessage("File size must be 10 MB or less.");
       return;
     }
 
@@ -625,13 +645,13 @@ export default function AnalyzerPage() {
         setJobDescription(cachedText);
         setJobFileName(file.name);
       }
-      setMessage("Loaded extracted text from cache.");
+      setUploadMessage("Loaded extracted text from cache.");
       return;
     }
 
     const controller = uploads.start(target, fileFingerprint);
     if (!controller) {
-      setMessage("This file is already being processed.");
+      setUploadMessage("This file is already being processed.");
       return;
     }
 
@@ -682,7 +702,7 @@ export default function AnalyzerPage() {
       }
 
       uploads.remember(target, fileFingerprint, data.text);
-      setMessage("File read successfully.");
+      setUploadMessage("File read successfully.");
     } catch (error) {
       if (controller.signal.aborted) return;
       console.error("Failed to extract uploaded file:", error);
@@ -701,12 +721,12 @@ export default function AnalyzerPage() {
         }
         return "Unable to read this file right now. Please try again later.";
       })();
-      setMessage(friendlyMessage);
+      setUploadMessage(friendlyMessage);
     } finally {
       clearTimeout(timeoutId);
       if (uploads.finish(target, controller)) {
         setExtracting(false);
-        if (controller.signal.aborted) setMessage("File extraction timed out. Please try again.");
+        if (controller.signal.aborted) setUploadMessage("File extraction timed out. Please try again.");
       }
     }
   };
@@ -714,15 +734,16 @@ export default function AnalyzerPage() {
   const clearUploadedFile = (target: UploadTarget) => {
     uploads.cancel(target);
     cancelAnalysis();
-    setMessage("");
 
     if (target === "resume") {
+      setResumeMessage("");
       setIsExtractingResume(false);
       setResumeFileName("");
       setResumeText("");
       return;
     }
 
+    setJobMessage("");
     setIsExtractingJob(false);
     setJobFileName("");
     setJobDescription("");
@@ -990,7 +1011,7 @@ export default function AnalyzerPage() {
                 disabled={isExtractingResume}
                 onChange={(event) => {
                   if (isSessionLoaded && !isAdmin && !hasCustomApiKey && userAnalysisCount >= 1) {
-                    setMessage("Free analysis limit reached (1/1 used). Upgrade your plan or enter your own Gemini API key to analyze another resume.");
+                    setResumeMessage("Free analysis limit reached (1/1 used). Upgrade your plan or enter your own Gemini API key to analyze another resume.");
                     setIsPricingModalOpen(true);
                     event.currentTarget.value = "";
                     return;
@@ -1001,6 +1022,8 @@ export default function AnalyzerPage() {
                 }}
               />
             </label>
+
+            <AnalyzerMessage message={resumeMessage} />
 
             <div className="my-4 flex items-center gap-3 text-[11px] uppercase tracking-[0.2em] text-zinc-700">
               <span className="h-px flex-1 bg-zinc-800" />
@@ -1066,7 +1089,7 @@ export default function AnalyzerPage() {
                 disabled={isExtractingJob}
                 onChange={(event) => {
                   if (isSessionLoaded && !isAdmin && !hasCustomApiKey && userAnalysisCount >= 1) {
-                    setMessage("Free analysis limit reached (1/1 used). Upgrade your plan or enter your own Gemini API key to analyze another resume.");
+                    setJobMessage("Free analysis limit reached (1/1 used). Upgrade your plan or enter your own Gemini API key to analyze another resume.");
                     setIsPricingModalOpen(true);
                     event.currentTarget.value = "";
                     return;
@@ -1077,6 +1100,8 @@ export default function AnalyzerPage() {
                 }}
               />
             </label>
+
+            <AnalyzerMessage message={jobMessage} />
 
             <div className="my-4 flex items-center gap-3 text-[11px] uppercase tracking-[0.2em] text-zinc-700">
               <span className="h-px flex-1 bg-zinc-800" />
@@ -1097,21 +1122,7 @@ export default function AnalyzerPage() {
           </article>
         </section>
 
-        {message && (() => {
-          const messagePresentation = getMessagePresentation(message);
-
-          return (
-            <div
-              className={`mt-6 flex items-start gap-3 rounded-2xl border px-4 py-3.5 text-sm shadow-[0_12px_30px_rgba(0,0,0,0.14)] ${messagePresentation.container}`}
-            >
-              <span
-                className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${messagePresentation.dot}`}
-              />
-              <p className="leading-6">{message}</p>
-            </div>
-          );
-        })()}
-
+        <AnalyzerMessage message={message} />
 
         <div className="mt-6 flex justify-end">
           <button
