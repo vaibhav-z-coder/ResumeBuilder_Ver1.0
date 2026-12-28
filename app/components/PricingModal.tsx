@@ -1,7 +1,20 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Check, Sparkles, X, Zap, Crown, ShieldCheck, Key, Eye, EyeOff, Trash2, ExternalLink } from "lucide-react";
+import {
+  Check,
+  Sparkles,
+  X,
+  Zap,
+  Crown,
+  ShieldCheck,
+  Key,
+  Eye,
+  EyeOff,
+  Trash2,
+  ExternalLink,
+  Info,
+} from "lucide-react";
 
 type PricingModalProps = {
   isOpen: boolean;
@@ -24,6 +37,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
   const [maskedKey, setMaskedKey] = useState<string | null>(null);
   const [keyStatusMessage, setKeyStatusMessage] = useState("");
   const [isSavingKey, setIsSavingKey] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -32,6 +46,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
       try {
         const res = await fetch("/api/user/api-key");
         const data = await res.json();
+
         if (data.success) {
           setHasCustomKey(data.hasKey);
           setMaskedKey(data.maskedKey);
@@ -51,17 +66,21 @@ export const PricingModal: React.FC<PricingModalProps> = ({
     setKeyStatusMessage("");
 
     if (!apiKeyInput.trim() || apiKeyInput.trim().length < 10) {
-      setKeyStatusMessage("Please enter a valid Gemini API Key (starts with AIza...).");
+      setKeyStatusMessage(
+        "Please enter a valid Gemini API Key (starts with AIza...).",
+      );
       return;
     }
 
     setIsSavingKey(true);
+
     try {
       const res = await fetch("/api/user/api-key", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ apiKey: apiKeyInput.trim() }),
       });
+
       const data = await res.json();
 
       if (!res.ok || !data.success) {
@@ -71,13 +90,19 @@ export const PricingModal: React.FC<PricingModalProps> = ({
       setHasCustomKey(true);
       setMaskedKey(data.maskedKey);
       setApiKeyInput("");
-      setKeyStatusMessage("API Key saved! Unlimited ATS analysis is now active.");
+      setKeyStatusMessage(
+        "API Key saved! Unlimited ATS analysis is now active.",
+      );
+
       onApiKeySaved?.();
+
       setTimeout(() => {
         onClose();
       }, 1200);
     } catch (err) {
-      setKeyStatusMessage(err instanceof Error ? err.message : "Unable to save key.");
+      setKeyStatusMessage(
+        err instanceof Error ? err.message : "Unable to save key.",
+      );
     } finally {
       setIsSavingKey(false);
     }
@@ -86,6 +111,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
   const handleRemoveApiKey = async () => {
     setKeyStatusMessage("");
     setIsSavingKey(true);
+
     try {
       const res = await fetch("/api/user/api-key", { method: "DELETE" });
       const data = await res.json();
@@ -103,11 +129,16 @@ export const PricingModal: React.FC<PricingModalProps> = ({
     }
   };
 
+  const handlePlanSelection = (plan: string) => {
+    setSelectedPlan(plan);
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex overflow-y-auto bg-black/85 p-4 backdrop-blur-md transition-all"
       role="dialog"
       aria-modal="true"
+      aria-label="Pricing and access options"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -133,24 +164,30 @@ export const PricingModal: React.FC<PricingModalProps> = ({
           <h2 className="mt-4 text-3xl font-bold tracking-tight text-white sm:text-4xl">
             Choose Your Access Method
           </h2>
+
           <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-zinc-400">
-            Select a plan below or <strong>Bring Your Own Gemini API Key</strong> to get 100% free unlimited ATS resume evaluations forever!
+            Select a plan below or{" "}
+            <strong>Bring Your Own Gemini API Key</strong> to get 100% free
+            unlimited ATS resume evaluations forever!
           </p>
         </div>
 
-        {/* BYOK (Bring Your Own Key) Banner */}
+        {/* BYOK Banner */}
         <div className="mt-6 rounded-2xl border border-emerald-500/30 bg-gradient-to-r from-emerald-950/40 via-emerald-900/20 to-emerald-950/40 p-5 shadow-lg">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/20 text-emerald-300">
                 <Key className="h-5 w-5" />
               </div>
+
               <div>
                 <h3 className="text-sm font-bold text-emerald-200">
                   Option B: Use Your Own Gemini API Key (Free & Unlimited)
                 </h3>
+
                 <p className="mt-0.5 text-xs text-zinc-300">
-                  Attach your free Google Gemini API key to run unlimited analyses without paying anything.
+                  Attach your free Google Gemini API key to run unlimited
+                  analyses without paying anything.
                 </p>
               </div>
             </div>
@@ -170,20 +207,26 @@ export const PricingModal: React.FC<PricingModalProps> = ({
             <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-emerald-500/30 bg-emerald-950/60 px-4 py-3 text-xs text-emerald-200">
               <div className="flex items-center gap-2">
                 <Check className="h-4 w-4 text-emerald-400" />
-                <span>Custom API Key Active: <strong>{maskedKey}</strong></span>
+                <span>
+                  Custom API Key Active: <strong>{maskedKey}</strong>
+                </span>
               </div>
+
               <button
                 type="button"
                 onClick={handleRemoveApiKey}
                 disabled={isSavingKey}
-                className="inline-flex items-center gap-1 text-xs text-rose-400 hover:text-rose-300 hover:underline"
+                className="inline-flex items-center gap-1 text-xs text-rose-400 hover:text-rose-300 hover:underline disabled:opacity-50"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Remove Key</span>
               </button>
             </div>
           ) : (
-            <form onSubmit={handleSaveApiKey} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <form
+              onSubmit={handleSaveApiKey}
+              className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center"
+            >
               <div className="relative flex-1">
                 <input
                   type={showKey ? "text" : "password"}
@@ -192,12 +235,18 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                   placeholder="Paste your Gemini API key (AIzaSy...)"
                   className="w-full rounded-xl border border-white/10 bg-zinc-950 px-4 py-2.5 pr-10 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500"
                 />
+
                 <button
                   type="button"
                   onClick={() => setShowKey(!showKey)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
+                  aria-label={showKey ? "Hide API key" : "Show API key"}
                 >
-                  {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  {showKey ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
                 </button>
               </div>
 
@@ -207,13 +256,17 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                 className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-600 px-5 text-xs font-semibold text-white shadow-md transition hover:bg-emerald-500 disabled:opacity-50"
               >
                 <Key className="h-3.5 w-3.5" />
-                <span>{isSavingKey ? "Saving Key..." : "Save Key & Unlock"}</span>
+                <span>
+                  {isSavingKey ? "Saving Key..." : "Save Key & Unlock"}
+                </span>
               </button>
             </form>
           )}
 
           {keyStatusMessage && (
-            <p className="mt-2 text-xs font-medium text-emerald-300">{keyStatusMessage}</p>
+            <p className="mt-2 text-xs font-medium text-emerald-300">
+              {keyStatusMessage}
+            </p>
           )}
         </div>
 
@@ -223,7 +276,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
           <span className="h-px flex-1 bg-white/10" />
         </div>
 
-        {/* Pricing Cards Grid */}
+        {/* Pricing Cards */}
         <div className="grid gap-6 md:grid-cols-3">
           {/* Basic Plan */}
           <div className="group relative flex flex-col rounded-3xl border border-white/10 bg-white/[0.03] p-6 transition-all duration-300 hover:border-violet-500/40 hover:bg-white/[0.05]">
@@ -231,6 +284,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
               <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
                 Basic Plan
               </span>
+
               <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-300">
                 <Zap className="h-4 w-4" />
               </div>
@@ -240,6 +294,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
               <span className="text-3xl font-extrabold text-white">₹199</span>
               <span className="text-xs text-zinc-500">/ one-time</span>
             </div>
+
             <p className="mt-2 text-xs text-zinc-400">
               Ideal for quick single job application checks.
             </p>
@@ -247,16 +302,21 @@ export const PricingModal: React.FC<PricingModalProps> = ({
             <ul className="mt-6 flex-1 space-y-3 border-t border-white/5 pt-5 text-xs text-zinc-300">
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 shrink-0 text-emerald-400" />
-                <span><strong>5 ATS Resume Analyses</strong></span>
+                <span>
+                  <strong>5 ATS Resume Analyses</strong>
+                </span>
               </li>
+
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 shrink-0 text-emerald-400" />
                 <span>Standard Keyword Matching</span>
               </li>
+
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 shrink-0 text-emerald-400" />
                 <span>Download PNG & PDF Reports</span>
               </li>
+
               <li className="flex items-center gap-2.5 opacity-50">
                 <X className="h-4 w-4 shrink-0" />
                 <span>Constellation Map Details</span>
@@ -264,9 +324,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
             </ul>
 
             <button
-              onClick={() => {
-                alert("Basic Plan Selected! Payment gateway integration coming soon.");
-              }}
+              onClick={() => handlePlanSelection("Basic")}
               type="button"
               className="mt-6 w-full rounded-xl border border-white/10 bg-white/5 py-3 text-xs font-semibold text-white transition hover:border-violet-400/40 hover:bg-violet-500/20"
             >
@@ -274,7 +332,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
             </button>
           </div>
 
-          {/* Advanced Plan (Popular) */}
+          {/* Advanced Plan */}
           <div className="group relative flex flex-col rounded-3xl border border-violet-500/50 bg-gradient-to-b from-violet-600/15 via-violet-900/10 to-transparent p-6 shadow-[0_0_40px_rgba(124,58,237,0.2)] transition-all duration-300 hover:border-violet-400">
             <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded-full border border-violet-400/40 bg-violet-600 px-3 py-0.5 text-[11px] font-bold text-white shadow-md">
               MOST POPULAR
@@ -284,6 +342,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
               <span className="text-xs font-semibold uppercase tracking-wider text-violet-300">
                 Advanced Plan
               </span>
+
               <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-violet-400/30 bg-violet-500/20 text-violet-300">
                 <Crown className="h-4 w-4" />
               </div>
@@ -293,6 +352,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
               <span className="text-3xl font-extrabold text-white">₹499</span>
               <span className="text-xs text-zinc-400">/ one-time</span>
             </div>
+
             <p className="mt-2 text-xs text-zinc-300">
               Best value for active job seekers targeting multiple roles.
             </p>
@@ -300,16 +360,21 @@ export const PricingModal: React.FC<PricingModalProps> = ({
             <ul className="mt-6 flex-1 space-y-3 border-t border-violet-500/20 pt-5 text-xs text-zinc-200">
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 shrink-0 text-emerald-400" />
-                <span><strong>25 ATS Resume Analyses</strong></span>
+                <span>
+                  <strong>25 ATS Resume Analyses</strong>
+                </span>
               </li>
+
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 shrink-0 text-emerald-400" />
                 <span>AI Improvement Suggestions</span>
               </li>
+
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 shrink-0 text-emerald-400" />
                 <span>Full Intelligence Constellation Map</span>
               </li>
+
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 shrink-0 text-emerald-400" />
                 <span>Analysis History & Comparison</span>
@@ -317,9 +382,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
             </ul>
 
             <button
-              onClick={() => {
-                alert("Advanced Plan Selected! Payment gateway integration coming soon.");
-              }}
+              onClick={() => handlePlanSelection("Advanced")}
               type="button"
               className="mt-6 w-full rounded-xl border border-violet-400 bg-violet-600 py-3 text-xs font-semibold text-white shadow-lg shadow-violet-600/30 transition hover:bg-violet-500"
             >
@@ -333,6 +396,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
               <span className="text-xs font-semibold uppercase tracking-wider text-sky-400">
                 Premiere Plan
               </span>
+
               <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-sky-400/30 bg-sky-500/10 text-sky-300">
                 <ShieldCheck className="h-4 w-4" />
               </div>
@@ -342,6 +406,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
               <span className="text-3xl font-extrabold text-white">₹999</span>
               <span className="text-xs text-zinc-500">/ unlimited</span>
             </div>
+
             <p className="mt-2 text-xs text-zinc-400">
               Unlimited access for power users & professional career coaches.
             </p>
@@ -349,16 +414,21 @@ export const PricingModal: React.FC<PricingModalProps> = ({
             <ul className="mt-6 flex-1 space-y-3 border-t border-white/5 pt-5 text-xs text-zinc-300">
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 shrink-0 text-emerald-400" />
-                <span><strong>Unlimited ATS Analyses</strong></span>
+                <span>
+                  <strong>Unlimited ATS Analyses</strong>
+                </span>
               </li>
+
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 shrink-0 text-emerald-400" />
                 <span>Priority AI Processing Speed</span>
               </li>
+
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 shrink-0 text-emerald-400" />
                 <span>AI Live Resume Optimization</span>
               </li>
+
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 shrink-0 text-emerald-400" />
                 <span>Priority 1-on-1 Support</span>
@@ -366,9 +436,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
             </ul>
 
             <button
-              onClick={() => {
-                alert("Premiere Plan Selected! Payment gateway integration coming soon.");
-              }}
+              onClick={() => handlePlanSelection("Premiere")}
               type="button"
               className="mt-6 w-full rounded-xl border border-sky-400/30 bg-sky-500/10 py-3 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/20"
             >
@@ -377,9 +445,45 @@ export const PricingModal: React.FC<PricingModalProps> = ({
           </div>
         </div>
 
-        {/* Footer info */}
+        {/* Inline prepaid plan notice */}
+        {selectedPlan && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mt-6 flex items-start gap-3 rounded-2xl border border-amber-400/25 bg-amber-400/[0.07] p-4"
+          >
+            <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
+
+            <div className="flex-1">
+              <p className="text-sm font-semibold text-amber-200">
+                {selectedPlan} Plan checkout is coming soon.
+              </p>
+
+              <p className="mt-1 text-xs leading-5 text-zinc-300">
+                Prepaid payment integration is not available yet. You can
+                currently use the free Bring Your Own Gemini API Key option
+                above to access unlimited ATS analyses.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSelectedPlan(null)}
+              aria-label="Dismiss plan notice"
+              className="rounded-lg p-1 text-zinc-400 transition hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Footer */}
         <div className="mt-6 text-center text-xs text-zinc-500">
-          Signed in as: <span className="text-zinc-300 font-medium">{userEmail || "User"}</span> • Secure checkout & instant key activation
+          Signed in as:{" "}
+          <span className="font-medium text-zinc-300">
+            {userEmail || "User"}
+          </span>{" "}
+          • Secure checkout & instant key activation
         </div>
       </div>
     </div>
