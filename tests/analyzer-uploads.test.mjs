@@ -26,13 +26,24 @@ test("late cleanup cannot remove a replacement upload", () => {
   assert.equal(uploads.finish("job", next), true);
 });
 
-test("only the ten most recently inserted files stay cached", () => {
+test("matching file fingerprints in different inputs keep their own text", () => {
   const uploads = new AnalyzerUploads();
-  for (let i = 0; i <= 10; i++) {
-    uploads.remember(String(i), "text " + i);
+  uploads.remember("resume", "sample", "Resume text");
+  assert.equal(uploads.getCached("job", "sample"), undefined);
+
+  uploads.remember("job", "sample", "Job text");
+  assert.equal(uploads.getCached("resume", "sample"), "Resume text");
+  assert.equal(uploads.getCached("job", "sample"), "Job text");
+});
+
+test("the two inputs share a limit of ten cached files", () => {
+  const uploads = new AnalyzerUploads();
+  uploads.remember("resume", "0", "text 0");
+  for (let i = 1; i <= 10; i++) {
+    uploads.remember("job", String(i), "text " + i);
   }
 
-  assert.equal(uploads.getCached("0"), undefined);
-  assert.equal(uploads.getCached("1"), "text 1");
-  assert.equal(uploads.getCached("10"), "text 10");
+  assert.equal(uploads.getCached("resume", "0"), undefined);
+  assert.equal(uploads.getCached("job", "1"), "text 1");
+  assert.equal(uploads.getCached("job", "10"), "text 10");
 });

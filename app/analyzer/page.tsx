@@ -613,7 +613,7 @@ export default function AnalyzerPage() {
     cancelAnalysis();
     const setExtracting =
       target === "resume" ? setIsExtractingResume : setIsExtractingJob;
-    const cachedText = uploads.getCached(fileFingerprint);
+    const cachedText = uploads.getCached(target, fileFingerprint);
 
     if (cachedText) {
       uploads.cancel(target);
@@ -681,7 +681,7 @@ export default function AnalyzerPage() {
         setJobFileName(data.fileName || file.name);
       }
 
-      uploads.remember(fileFingerprint, data.text);
+      uploads.remember(target, fileFingerprint, data.text);
       setMessage("File read successfully.");
     } catch (error) {
       if (controller.signal.aborted) return;

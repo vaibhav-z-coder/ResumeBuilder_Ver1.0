@@ -26,12 +26,12 @@ export class AnalyzerUploads {
     return true;
   }
 
-  getCached(fingerprint: string) {
-    return this.cache.get(fingerprint);
+  getCached(target: UploadTarget, fingerprint: string) {
+    return this.cache.get(`${target}:${fingerprint}`);
   }
 
-  remember(fingerprint: string, text: string) {
-    this.cache.set(fingerprint, text);
+  remember(target: UploadTarget, fingerprint: string, text: string) {
+    this.cache.set(`${target}:${fingerprint}`, text);
     if (this.cache.size > maxCachedFiles) {
       const oldest = this.cache.keys().next().value;
       if (oldest !== undefined) this.cache.delete(oldest);
