@@ -21,7 +21,7 @@ const routeUrl = pathToFileURL(
   path.resolve(projectRoot, "app/api/ai/improve/route.ts"),
 ).href;
 const errorHelperUrl = pathToFileURL(
-  path.resolve(projectRoot, "app/lib/error.ts"),
+  path.resolve(projectRoot, "src/lib/error.ts"),
 ).href;
 
 registerHooks({
