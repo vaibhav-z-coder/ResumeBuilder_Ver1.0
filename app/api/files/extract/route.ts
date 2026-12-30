@@ -14,17 +14,26 @@ const VISION_TIMEOUT_MS = 60_000; // 60 seconds timeout for Gemini Vision fallba
 
 const ALLOWED_EXTENSIONS = new Set(["pdf", "docx", "txt"]);
 
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string) {
-  return Promise.race([
-    promise,
-    new Promise<T>((_, reject) => {
-      setTimeout(() => reject(new Error(message)), timeoutMs);
-    }),
-  ]);
-}
-
 function getFileExtension(fileName: string) {
   return fileName.split(".").pop()?.toLowerCase() ?? "";
+}
+
+function hasValidFileSignature(extension: string, buffer: Buffer) {
+  if (extension === "pdf") {
+    return buffer.subarray(0, 5).toString("ascii") === "%PDF-";
+  }
+
+  if (extension === "docx") {
+    return (
+      buffer.length >= 4 &&
+      buffer[0] === 0x50 &&
+      buffer[1] === 0x4b &&
+      buffer[2] === 0x03 &&
+      buffer[3] === 0x04
+    );
+  }
+
+  return true;
 }
 
 function cleanExtractedText(text: string) {
@@ -108,21 +117,27 @@ async function extractPdfTextWithGeminiVision(buffer: Buffer, overrideApiKey?: s
     throw new Error("The uploaded PDF is empty.");
   }
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                text: `Read every visible word from these document pages and return the complete text in correct reading order.
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), VISION_TIMEOUT_MS);
+
+  let response: Response;
+  try {
+    response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: `Read every visible word from these document pages and return the complete text in correct reading order.
 
 Rules:
 - Preserve headings and section names.
@@ -132,23 +147,33 @@ Rules:
 - Do not explain.
 - Do not wrap the answer in markdown fences.
 - Return plain extracted text only.`,
-              },
-              {
-                inlineData: {
-                  mimeType: "application/pdf",
-                  data: pdfData,
                 },
-              },
-            ],
+                {
+                  inlineData: {
+                    mimeType: "application/pdf",
+                    data: pdfData,
+                  },
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            temperature: 0,
+            maxOutputTokens: 6000,
           },
-        ],
-        generationConfig: {
-          temperature: 0,
-          maxOutputTokens: 6000,
-        },
-      }),
-    },
-  );
+        }),
+      },
+    );
+  } catch (error) {
+      if (controller.signal.aborted) {
+        throw new Error(
+          "AI document reading took longer than expected. Try again or upload a smaller PDF.",
+        );
+      }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 
   const rawResponse = await response.text();
 
@@ -192,6 +217,18 @@ function extractTextFile(buffer: Buffer) {
 
 export async function POST(request: Request) {
   try {
+    const session = await getServerSession(authOptions);
+
+    if (!session?.user) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "You must be signed in to extract files.",
+        },
+        { status: 401 },
+      );
+    }
+
     const formData = await request.formData();
     const uploadedFile = formData.get("file");
 
@@ -240,10 +277,20 @@ export async function POST(request: Request) {
     const arrayBuffer = await uploadedFile.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    const session = await getServerSession(authOptions);
+    if (!hasValidFileSignature(extension, buffer)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "The file contents do not match its extension. Upload a valid PDF, DOCX, or TXT file.",
+        },
+        { status: 415 },
+      );
+    }
+
     let customApiKey: string | undefined;
 
-    if (session?.user) {
+    if (session.user) {
       const userId = (session.user as { id?: string })?.id;
       const sessionEmail = session.user?.email;
 
@@ -286,10 +333,9 @@ export async function POST(request: Request) {
         extractedText = standardPdfText;
       } else {
         extractionMethod = "vision";
-        extractedText = await withTimeout(
-          extractPdfTextWithGeminiVision(buffer, customApiKey),
-          VISION_TIMEOUT_MS,
-          `AI document reading took longer than expected. Try again or upload a smaller PDF.`,
+        extractedText = await extractPdfTextWithGeminiVision(
+          buffer,
+          customApiKey,
         );
       }
     } else if (extension === "docx") {
